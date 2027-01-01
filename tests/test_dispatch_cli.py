@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import time
@@ -21,6 +22,7 @@ else:
 
 
 FIXTURE = Path(__file__).parent.resolve() / "fixtures/provider.py"
+ROLE_GUIDE = Path(cli.__file__).with_name("assets") / "references/roles.md"
 
 
 def snapshot(left):
@@ -76,6 +78,76 @@ class DispatchCliTests(unittest.TestCase):
         self.assertEqual(list(self.records.calls()), [])
         self.assertFalse(self.trace.exists())
 
+    def test_roles_returns_guide_and_candidates_separate_from_summary(self):
+        settings = self.config["dispatch"]
+        with patch("autoswarm.dispatch_inputs.read", return_value=snapshot(53)) as read:
+            report = self.dispatch("roles")
+            instructions = report["instructions"]
+            self.assertIn(ROLE_GUIDE.read_text(encoding="utf-8").strip(), instructions)
+            for role in ("lead", "planner", "deputy", "secretary", "frontend", "hard", "ordinary", "mechanical"):
+                self.assertRegex(instructions, rf"(?m)^## {role} ")
+            self.assertEqual(report["ask_first"], settings["ask_first"])
+            ordinary, secretary = report["roles"]
+            self.assertEqual((ordinary["decision"], secretary["decision"]), ("external", "lead"))
+            self.assertEqual(ordinary["candidates"][0]["model"], "gpt-6.2-sol")
+            self.assertTrue(all("what" not in role for role in report["roles"]))
+
+            settings["roles"][0]["what"] = "Updated summary for the reader."
+            write_json(self.config_path, self.config)
+            self.assertEqual(self.dispatch("roles"), report)
+            self.assertEqual(read.call_count, 2)
+
+            read.reset_mock()
+            summary = self.dispatch("roles", "--summary")
+            read.assert_not_called()
+        self.assertEqual(summary["roles"], [{key: role[key] for key in ("id", "name", "what")}
+                                           for role in settings["roles"]])
+        self.assertNotIn("instructions", summary)
+        self.assert_no_call()
+
+    def test_roles_with_no_dispatch_config_stays_empty(self):
+        write_json(self.config_path, {"providers": self.config["providers"]})
+        with patch("autoswarm.dispatch_inputs.read") as read:
+            self.assertEqual(self.dispatch("roles"), {"roles": [], "ask_first": ""})
+        read.assert_not_called()
+        self.assert_no_call()
+
+    def test_installed_skill_launcher_reads_bundled_role_guide(self):
+        self.config["dispatch"]["roles"] = self.config["dispatch"]["roles"][1:]
+        write_json(self.config_path, self.config)
+        skill = self.dispatch("setup", "--host", "codex", "--skill-dir", str(self.root / "installed skill"), "--no-agents")
+        python, *launcher = skill["launcher"]
+        # Isolated Python imports the installed runtime without the checkout's PYTHONPATH.
+        run = subprocess.run([python, "-I", *launcher, "roles"], cwd=self.root,
+                             capture_output=True, encoding="utf-8", timeout=20)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        report = json.loads(run.stdout)["data"]
+        guide = ROLE_GUIDE.read_text(encoding="utf-8")
+        self.assertIn(guide.strip(), report["instructions"])
+        self.assertEqual((Path(skill["skill"]) / "references/roles.md").read_text(encoding="utf-8"), guide)
+        self.assertEqual(report["roles"][0]["decision"], "lead")
+        self.assert_no_call()
+
+    def test_lead_and_desk_assistant_handoff_deliver_rules_only_to_the_main(self):
+        from autoswarm.desk import control
+        self.config["dispatch"]["roles"][0]["id"] = "lead"
+        write_json(self.config_path, self.config)
+        with patch("autoswarm.dispatch_inputs.read", return_value=snapshot(53)):
+            result = self.dispatch("run", "--role", "lead", "--no-parent", "--cwd", str(self.root), "main task")
+            self.assertIn(ROLE_GUIDE.read_text(encoding="utf-8"), result["content"])
+            controller = control.initialize(self.records)["controller_id"]
+            assistant = control.assistant(self.records, controller, "coordinate", provider="codex", workspace=str(self.root))
+            engine.wait(self.records, [assistant["call_id"]])
+            main = self.dispatch("--controller", assistant["agent_id"], "run", "--agent", "codex",
+                                 "--name", control.ASSISTANT_NAME, "--background", "--no-parent", "--cwd", str(self.root), "new main")
+            content = engine.wait(self.records, [main["call_id"]])[0]["content"]
+            self.assertIn(ROLE_GUIDE.read_text(encoding="utf-8"), content)
+            self.assertIn(self.config["dispatch"]["ask_first"], content)
+            # A main using the same display name as Desk's assistant is still a main.
+            worker = self.dispatch("--controller", main["agent_id"], "run", "--agent", "codex",
+                                   "--no-parent", "--cwd", str(self.root), "verify")
+            self.assertNotIn("[AutoSwarm lead]", worker["content"])
+
     def test_role_dispatch_passes_native_selection_and_returns_result(self):
         with patch("autoswarm.dispatch_inputs.read", return_value=snapshot(53)):
             roles = self.dispatch("roles")["roles"]
@@ -88,6 +160,7 @@ class DispatchCliTests(unittest.TestCase):
         result, = self.dispatch("wait", call_id, "--call-events-only")
         self.assertEqual(result["outcome"], "completed", result)
         self.assertIn("role assignment", result["content"])
+        self.assertNotIn("[AutoSwarm lead]", result["content"])
         self.assertEqual(self.dispatch("inspect", call_id)["role"], "ordinary")
         self.assertEqual([task["call_id"] for _, task in self.records.calls()], [call_id])
         events = [json.loads(line) for line in self.trace.read_text(encoding="utf-8").splitlines()]

@@ -134,7 +134,8 @@ def outdated(skill: Path) -> bool:
     copy = skill / "scripts/runtime/autoswarm"
     if not copy.is_dir() or copy.resolve() == SOURCE.resolve() or _version(copy) > _version(SOURCE):
         return False
-    for file in SOURCE.rglob("*.py"):
+    # A role-policy edit can change the lead's decisions without changing Python.
+    for file in (*SOURCE.rglob("*.py"), SOURCE / "assets/skill-template.md", SOURCE / "assets/references/roles.md"):
         twin = copy / file.relative_to(SOURCE)
         try:
             if twin.read_bytes() != file.read_bytes():

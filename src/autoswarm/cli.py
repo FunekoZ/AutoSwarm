@@ -21,7 +21,8 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="command")
     from .desk import cli as desk_cli
     desk_cli.register(commands)
-    commands.add_parser("roles", help="List dispatch roles, current choices and confirmation rules")
+    item = commands.add_parser("roles", help="Read the lead's instructions, confirmation rules and current choices")
+    item.add_argument("--summary", action="store_true", help="Show short role descriptions without querying providers")
     commands.add_parser("preview", help="Check a role without sending a prompt").add_argument("--role", required=True)
     for name in ("agents", "doctor"):
         item = commands.add_parser(name)
@@ -155,7 +156,9 @@ def prompt_from(args) -> str:
 def dispatch(args, records: Records):
     name = args.command
     if name in {"roles", "preview"}:
-        from .dispatch import preview
+        from .dispatch import preview, summaries
+        if name == "roles" and args.summary:
+            return summaries(records.config())
         return preview(records.config(), getattr(args, "role", None))
     if name == "desk":
         from .desk import cli as desk_cli

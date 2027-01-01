@@ -147,12 +147,19 @@ class Native:
     def initial_prompt(self):
         from .messages import context, envelope, pending, receipt
         text = self.task["prompt"]
-        if self.task.get("communication") and not self.task.get("message_only"):
+        skill = self.task.get("skill")
+        lead = self.task.get("role") == "lead" or (skill or {}).get("name") == "autoswarm"
+        first = not self.task.get("previous_call") and not self.task.get("message_only")
+        settings = self.broker.records.config().get("dispatch") if lead and first else None
+        if (self.task.get("communication") or settings) and not self.task.get("message_only"):
             text += context(self.task)
+        if settings:
+            from .dispatch import instructions
+            text += ("\n\n[AutoSwarm lead]\n" + instructions() +
+                     "\nask_first\n" + settings.get("ask_first", "") + "\n[/AutoSwarm lead]")
         # A mentioned Skill is loaded the native way, as if the user had typed the mention:
         # Codex takes a skill input item, agents that list skills among their commands run it
         # as one (skills.MENTIONS); the others are told where the Skill is.
-        skill = self.task.get("skill")
         if skill and self.task["provider"] == "codex":
             self.mention = {"type": "skill", "name": skill["name"], "path": skill["path"]}
         elif skill:

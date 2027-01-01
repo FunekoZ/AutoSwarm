@@ -90,6 +90,13 @@ def start_call(records: Records, provider: str, prompt: str, workspace: str | Pa
     elif run_config is not None and "dispatch" in run_config:
         from .dispatch import check_named
         check_named(run_config, task, allow_metered=allow_metered, allow_unknown=allow_unknown)
+        # Desk's assistant starts main conversations with --agent. Keep its
+        # explicit provider and billing checks while giving the main its rules.
+        if task["controller_id"].startswith("call_"):
+            from .desk.control import is_assistant
+            owner = messages.agent(records, task["controller_id"])
+            if is_assistant(owner) and owner.get("owner_id") and messages.agent(records, owner["owner_id"]).get("desk_controller"):
+                task["role"] = "lead"
     lease = None
     if not _dispatch_locked:
         lease = platform.bookkeeping_lease(messages.agent_path(records, task["agent_id"]) / "dispatch.lock")

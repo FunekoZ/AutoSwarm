@@ -12,6 +12,12 @@ from .records import Records, SwarmError, write_json
 
 
 TOOLS = {"codex": "codex", "agy": "antigravity", "claude": "claude-code"}
+ROLE_GUIDE = Path(__file__).parent / "assets" / "references" / "roles.md"
+
+
+def instructions():
+    """Shared by host discovery and first turns launched through AutoSwarm."""
+    return ROLE_GUIDE.read_text(encoding="utf-8")
 
 
 def _check(condition, message):
@@ -147,9 +153,17 @@ def _choose(settings, role, inputs, now):
         decision = "lead" if ranked[0]["tool"] == "lead" else "external"
     else:
         decision = role.get("fallback", "ask")
-    return {"id": role["id"], "name": role.get("name", role["id"]), "what": role.get("what", ""),
+    return {"id": role["id"], "name": role.get("name", role["id"]),
             "decision": decision, "fallback": not ranked,
             "candidates": ranked + [row for row in rows if row["reason"]]}
+
+
+def summaries(config):
+    """Display text is never consulted when planning or selecting an agent."""
+    if "dispatch" not in config:
+        return {"roles": []}
+    return {"roles": [{"id": role["id"], "name": role.get("name", role["id"]), "what": role.get("what", "")}
+                      for role in _validate(config["dispatch"])["roles"]]}
 
 
 def preview(config, role_id=None):
@@ -169,7 +183,8 @@ def preview(config, role_id=None):
     results = [_choose(settings, role, inputs, now) for role in roles]
     if role_id is not None:
         return results[0]
-    return {"roles": results, "ask_first": settings.get("ask_first", "")}
+    return {"instructions": instructions(),
+            "ask_first": settings.get("ask_first", ""), "roles": results}
 
 
 def check_named(config, task, *, allow_metered=False, allow_unknown=False):

@@ -116,6 +116,17 @@ class SkillStatusTests(unittest.TestCase):
         self.assertEqual(run("skills", "--host", "claude-code", "--verify")["data"]["hosts"]["claude-code"]["state"], "ready")
 
 
+    def test_skill_refresh_detects_policy_only_changes(self):
+        install(self.records, "codex", discover_agents=False)
+        skill = Path(skills.host_status("codex")["path"])
+        guide = skill / "scripts/runtime/autoswarm/assets/references/roles.md"
+        expected = guide.read_bytes()
+        guide.write_text("Old rules", encoding="utf-8")
+        self.assertTrue(skills.outdated(skill))
+        skills.refresh(self.records, "codex")
+        self.assertEqual(guide.read_bytes(), expected)
+        self.assertFalse(skills.outdated(skill))
+
     def test_an_outdated_copy_is_refreshed_and_keeps_its_launcher(self):
         install(self.records, "claude-code")
         skill = self.user / ".claude/skills/autoswarm"
@@ -174,6 +185,23 @@ class SkillSwitchTests(unittest.TestCase):
     def start(self, provider, skill):
         call = control.start(self.records, self.controller, "work", provider=provider, workspace=str(self.root), skill=skill)
         return read_json(self.records.call(call["call_id"]) / "task.json"), engine.wait(self.records, [call["call_id"]])[0]
+
+    def test_main_receives_full_role_instructions_once_when_enabled(self):
+        install(self.records, "codex", discover_agents=False)
+        config = self.records.config()
+        config["dispatch"] = {"ask_first": "Ask before paid work.", "tools": {}, "roles": [
+            {"id": "lead", "what": "Short label only", "models": [{"tool": "lead"}]}]}
+        write_json(self.records.home / "config.json", config)
+        task, result = self.start("codex", True)
+        self.assertEqual(task["prompt"], "work")
+        self.assertNotIn("Short label only", result["content"])
+        self.assertIn("## deputy ", result["content"])
+        self.assertIn("Ask before paid work.", result["content"])
+        follow = engine.resume(self.records, task["call_id"], "continue")
+        self.assertNotIn("[AutoSwarm lead]", engine.wait(self.records, [follow["call_id"]])[0]["content"])
+        for switch in (None, False):
+            _, other = self.start("codex", switch)
+            self.assertNotIn("[AutoSwarm lead]", other["content"])
 
     def test_on_mentions_the_skill_natively_in_the_first_turn_only(self):
         with self.assertRaises(SwarmError) as raised:

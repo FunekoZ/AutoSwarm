@@ -51,7 +51,11 @@ https://github.com/user-attachments/assets/89a077a9-168e-441f-8aac-48de321aa968
 
 ### 自用分支的首次派发
 
-主智能体根据职责选角色，AutoSwarm 在派出前检查可用型号和额度。以下命令使用同一个 AutoSwarm 数据目录。使用独立 Skill 时，把 `autoswarm` 换成它的启动命令。
+用 `autoswarm roles --summary` 快速查看角色名称和一句话简介。查看摘要不会查询模型或额度，修改简介也不会改变分工。
+
+主智能体在拆任务前执行 `autoswarm roles`，读取[八个角色的分工与验收规则](src/autoswarm/assets/references/roles.md)、需要用户确认的事项和当前候选。启用角色配置后，`run --role lead`、Desk 私人助理创建的主会话和在 Desk 中明确启用 AutoSwarm 的新主会话，会在首轮收到完整规则。普通执行者只需要主智能体在委托中交代与任务相关的要求。
+
+以下命令使用同一个 AutoSwarm 数据目录。使用独立 Skill 时，把 `autoswarm` 换成它的启动命令。
 
 ```powershell
 autoswarm config --import-dispatch "$HOME/.agent-workbench/settings.json"

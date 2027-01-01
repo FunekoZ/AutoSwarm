@@ -12,6 +12,8 @@
 - **先问我**　把需要事先确认的事项交给主智能体。原生权限审批与付费确认仍单独生效。
 - **派发预览**　保存规则后，选一个角色查看当前首选、备选和跳过原因。
 
+在「匹配方式」里选「系列最新版」，填写模型系列，AutoSwarm 会从工具列出的型号中选出符合条件的最新版本。比如在 Antigravity 填 `gemini`、强度选 `high`，就会匹配该强度下最新的 Gemini。要固定版本，选「指定型号」并填完整型号。Claude Code 自行解析[模型别名](https://code.claude.com/docs/en/model-config)，例如 `opus`。
+
 你可以增删角色和候选模型，拖动行首的手柄调整顺序。移动模型时，优先级数字留在原位。比如把 Gemini 拖到优先级 1 的位置，它就会优先参与派发。每个角色至少保留一个候选模型。
 
 取消勾选即可暂停使用某个角色，保留它的模型和职责。主智能体始终启用。点「恢复默认」可以撤销自定义配置，点「保存修改」后才生效。在「角色与模型」页恢复默认会移除新增角色，重置内置角色、模型和职责。「先问我」和额度停派线可以在各自页面单独恢复。
@@ -50,8 +52,14 @@
 
 [示例配置](../docs/examples/dispatch.json)默认关闭外部工具。导入后，常规任务的预览会选中同端候选，由主智能体用当前工具安排执行。
 
-1. 将示例配置复制到仓库外。按实际安装情况启用 `tools` 下的 `codex`、`agy` 或 `claude`，将对应的 `enabled` 设为 `true`。确认使用订阅后才将 `billing` 设为 `"plan"`。Claude Code 还需要有效的 statusLine 读数。
+1. 将示例配置复制到仓库外。按实际安装情况启用 `tools` 下的 `codex`、`agy` 或 `claude`，将对应的 `enabled` 设为 `true`。确认使用订阅后才将 `billing` 设为 `"plan"`。Claude Code 还需要[设置额度读数](#claude-code-额度读数)。
 2. 将 `roles[].models` 改成对应 CLI 可用的型号或系列。要自动接续，需为同一角色配置另一位有可用额度、能保留权限的外部候选。
 3. 用 `autoswarm config --import-dispatch PATH` 导入，确保 CLI、Skill 和 Desk 指向同一个 `AUTOSWARM_HOME`。重复导入会更新已有规则，请先合并本地修改。
 
 在本分支的 `desktop` 目录执行 `npm start -- --quota` 可直接进入额度页。设置环境变量 `AUTOSWARM_DESK_MANAGE_SKILLS=0` 可关闭 Desk 的 Skill 自动安装和更新。
+
+### Claude Code 额度读数
+
+如果使用 Claude Code 订阅，让自己的 [statusLine 脚本](https://code.claude.com/docs/en/statusline)把输入中的 `rate_limits` 对象另存为 JSON，保留 `rate_limits` 这个顶层字段。只需保存 `five_hour` 和 `seven_day` 下的 `used_percentage`、`resets_at`，无需保存会话内容。AutoSwarm 不会替你修改 Claude Code 设置。
+
+默认读取 Claude Code 配置目录（`CLAUDE_CONFIG_DIR` 或 `~/.claude`）下的 `autoswarm-statusline.json`。已有读数文件可以直接把 `AUTOSWARM_CLAUDE_QUOTA_FILE` 设为它的绝对路径。此时只读取指定文件。请给 Desk 和 CLI 设置相同的路径。文件缺失、超过十分钟未更新或没有有效窗口时，不会自动派给该账号。

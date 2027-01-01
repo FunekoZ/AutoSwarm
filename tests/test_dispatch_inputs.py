@@ -136,12 +136,13 @@ class DispatchInputsTests(unittest.TestCase):
     def test_claude_reads_existing_sample_without_starting_cli(self):
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": root}), patch.object(
                 dispatch_inputs.subprocess, "Popen", side_effect=AssertionError("Claude was started")):
+            os.environ.pop("AUTOSWARM_CLAUDE_QUOTA_FILE", None)
             settings = config(**{"claude-code": "unused"})
             result = dispatch_inputs.read(settings, ["claude"])["claude"]
             self.assertEqual(result["pools"], {})
             self.assertIn("sample unavailable", result["error"])
             now = time.time()
-            sample = Path(root) / "workbench-statusline.json"
+            sample = Path(root) / "autoswarm-statusline.json"
             sample.write_text(json.dumps({"rate_limits": {
                 "five_hour": {"used_percentage": 100, "resets_at": now - 200},
                 "seven_day": {"used_percentage": 99.1, "resets_at": now + 3600}}}), encoding="utf-8")
@@ -153,6 +154,33 @@ class DispatchInputsTests(unittest.TestCase):
             self.assertIsNone(pool["five_hour"])
             self.assertEqual(pool["weekly"]["left"], 0.9)
             self.assertTrue(pool["stale"])
+
+    def test_claude_quota_override_replaces_the_default_file(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"HOME": root, "USERPROFILE": root}):
+            os.environ.pop("CLAUDE_CONFIG_DIR", None)
+            os.environ.pop("AUTOSWARM_CLAUDE_QUOTA_FILE", None)
+            settings = config(**{"claude-code": "unused"})
+            default = Path(root) / ".claude" / "autoswarm-statusline.json"
+            default.parent.mkdir()
+            custom = Path(root) / "custom.json"
+            for sample, used in ((default, 20), (custom, 70)):
+                sample.write_text(json.dumps({"rate_limits": {
+                    "five_hour": {"used_percentage": used, "resets_at": time.time() + 3600}}}), encoding="utf-8")
+            result = dispatch_inputs.read(settings, ["claude"])["claude"]
+            self.assertEqual(result["pools"]["claude"]["five_hour"]["left"], 80)
+            for path in (str(custom), "~/custom.json"):
+                os.environ["AUTOSWARM_CLAUDE_QUOTA_FILE"] = path
+                result = dispatch_inputs.read(settings, ["claude"])["claude"]
+                self.assertEqual(result["pools"]["claude"]["five_hour"]["left"], 30)
+                self.assertFalse(result["pools"]["claude"]["stale"])
+            os.environ["AUTOSWARM_CLAUDE_QUOTA_FILE"] = "~/missing.json"
+            result = dispatch_inputs.read(settings, ["claude"])["claude"]
+            self.assertEqual(result["pools"], {})
+            self.assertIn("sample unavailable", result["error"])
+            os.environ["AUTOSWARM_CLAUDE_QUOTA_FILE"] = "relative.json"
+            result = dispatch_inputs.read(settings, ["claude"])["claude"]
+            self.assertEqual(result["pools"], {})
+            self.assertIn("absolute path", result["error"])
 
     @unittest.skipUnless(os.name == "nt", "Windows npm launchers are .cmd shims")
     def test_codex_windows_shim_timeout_stops_its_child(self):

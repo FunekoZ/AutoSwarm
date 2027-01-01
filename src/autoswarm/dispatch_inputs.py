@@ -210,39 +210,37 @@ def _agy(command):
 
 
 def _claude(_command):
-    primary_dir = Path.home() / ".claude"
-    profile = Path(os.environ.get("CLAUDE_CONFIG_DIR") or primary_dir).expanduser()
-    standard = profile.resolve() == primary_dir.resolve()
-    root = Path.home() / ".agent-workbench" if standard else profile
-    prefix = "claude" if standard else "workbench"
+    override = os.environ.get("AUTOSWARM_CLAUDE_QUOTA_FILE")
+    if override is not None:
+        sample = Path(override)
+        if not sample.is_absolute() and not override.startswith(("~/", "~" + os.sep)):
+            return [], {}, ["AUTOSWARM_CLAUDE_QUOTA_FILE must be an absolute path or start with ~/"]
+    else:
+        sample = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude") / "autoswarm-statusline.json"
+    unavailable = [], {}, ["Claude Code subscription quota sample unavailable"]
     now = time.time()
-    samples = []
-    for kind in ("statusline", "quota"):
-        sample = root / f"{prefix}-{kind}.json"
-        try:
-            modified = sample.stat().st_mtime
-        except OSError:
+    try:
+        sample = sample.expanduser()
+        modified = sample.stat().st_mtime
+        if modified > now:
+            return unavailable
+        payload = json.loads(sample.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RuntimeError):
+        return unavailable
+    limits = payload.get("rate_limits") if isinstance(payload, dict) else None
+    if not isinstance(limits, dict):
+        return unavailable
+    slots = {}
+    for field, period in (("five_hour", "five_hour"), ("seven_day", "weekly")):
+        value = limits.get(field)
+        if not isinstance(value, dict) or not _valid_number(value.get("used_percentage"), 100):
             continue
-        if modified <= now:
-            samples.append((modified, sample))
-    for modified, sample in sorted(samples, key=lambda entry: entry[0], reverse=True):
-        try:
-            limits = json.loads(sample.read_text(encoding="utf-8-sig")).get("rate_limits")
-        except (OSError, ValueError, AttributeError):
-            continue
-        if not isinstance(limits, dict):
-            continue
-        slots = {}
-        for field, period in (("five_hour", "five_hour"), ("seven_day", "weekly")):
-            value = limits.get(field)
-            if not isinstance(value, dict) or not _valid_number(value.get("used_percentage"), 100):
-                continue
-            reset = _reset(value.get("resets_at"))
-            if reset is not None and reset > now:
-                slots[period] = _window(100 - value["used_percentage"], reset)
-        if slots:
-            return [], {"claude": _pool(slots, now, stale=now - modified > CLAUDE_SAMPLE_AGE)}, []
-    return [], {}, ["Claude Code subscription quota sample unavailable"]
+        reset = _reset(value.get("resets_at"))
+        if reset is not None and reset > now:
+            slots[period] = _window(100 - value["used_percentage"], reset)
+    if not slots:
+        return unavailable
+    return [], {"claude": _pool(slots, now, stale=now - modified > CLAUDE_SAMPLE_AGE)}, []
 
 
 READERS = {"codex": _codex, "agy": _agy, "claude": _claude}

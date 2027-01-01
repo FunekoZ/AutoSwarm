@@ -12,6 +12,8 @@ Open **Subagent settings** directly below **Quota and usage** in the sidebar.
 - **Ask me first** — Tell the lead which decisions need your input. Native permissions and billing approvals still apply separately.
 - **Preview** — Save your rules and pick a role to see the first choice, alternatives and reasons for skipping candidates.
 
+Choose **Latest in family** to follow the newest matching model your tool lists. For example, set the Antigravity family to `gemini` and effort to `high` to use the latest Gemini at that effort. Choose **Model ID** to pin a specific version. Claude Code resolves [model aliases](https://code.claude.com/docs/en/model-config) such as `opus` itself.
+
 Add or remove roles and candidate models, then drag the handle at the start of a row to reorder them. Priority numbers stay in place. For example, moving Gemini to the row marked 1 makes it a top choice. Keep at least one candidate per role.
 
 Uncheck a role to pause assignments without losing its models or instructions. The lead stays enabled. **Restore defaults** on the roles tab removes custom roles and restores the built-in roles, models and instructions. Restore **Ask me first** and **Quota limits** separately on their own screens. Changes take effect when you select **Save changes**.
@@ -50,8 +52,14 @@ Desk groups the original assignment and its replacement in one subtask row. Expa
 
 The [example configuration](../docs/examples/dispatch.json) starts with external providers disabled. The preview for general work selects the lead’s own host, which handles local delegation.
 
-1. Copy the example outside the repository. Under `tools`, set `enabled` to `true` for the installed providers you want to use (`codex`, `agy` or `claude`). Set `billing` to `"plan"` only for a confirmed subscription. Claude Code also requires a valid statusLine reading.
+1. Copy the example outside the repository. Under `tools`, set `enabled` to `true` for the installed providers you want to use (`codex`, `agy` or `claude`). Set `billing` to `"plan"` only for a confirmed subscription. Claude Code also requires a [quota reading](#claude-code-quota-readings).
 2. Set `roles[].models` to model IDs or families available through each CLI. Automatic handoff requires another external candidate for the role with sufficient quota and compatible permissions.
 3. Run `autoswarm config --import-dispatch PATH` to import your copy. Use the same `AUTOSWARM_HOME` for the CLI, Skill and Desk. Merge any local changes before reimporting because imports update existing rules.
 
 Run `npm start -- --quota` from this branch’s `desktop` directory to open the quota page. Set `AUTOSWARM_DESK_MANAGE_SKILLS=0` to skip automatic Skill installation and updates.
+
+### Claude Code quota readings
+
+For a Claude Code subscription, have your [statusLine script](https://code.claude.com/docs/en/statusline) save a JSON object with the top-level `rate_limits` field. Keep only `used_percentage` and `resets_at` under `five_hour` and `seven_day`. No conversation content is needed. AutoSwarm leaves Claude Code settings untouched.
+
+The default file is `autoswarm-statusline.json` in the Claude Code configuration directory (`CLAUDE_CONFIG_DIR` or `~/.claude`). To reuse an existing file, set `AUTOSWARM_CLAUDE_QUOTA_FILE` to its absolute path for both Desk and the CLI. With this override, only the specified file is read. Automatic dispatch skips this account if the file is missing, older than ten minutes or contains no valid quota window.

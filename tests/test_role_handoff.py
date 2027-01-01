@@ -134,12 +134,14 @@ class RoleHandoffTests(unittest.TestCase):
     def test_foreground_continues_after_two_quota_stops(self):
         self.configure_chain(GEMINI)
         # The CLI subprocess uses the real quota readers, bypassing the in-process mock.
-        write_json(self.root / "workbench-quota.json", {"rate_limits": {
+        sample = self.root / "sample.json"
+        write_json(sample, {"rate_limits": {
             "five_hour": {"used_percentage": 40, "resets_at": int(time.time()) + 3600}}})
+        env = {**os.environ, "CLAUDE_CONFIG_DIR": str(self.root), "AUTOSWARM_CLAUDE_QUOTA_FILE": str(sample)}
         response = subprocess.run(
             [sys.executable, "-m", "autoswarm", "--home", str(self.records.home), "run", "--role", "ordinary",
              "--no-parent", "--cwd", str(self.root), "--delegate-approvals", "off", REQUEST],
-            env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.root)}, capture_output=True, encoding="utf-8", timeout=35)
+            env=env, capture_output=True, encoding="utf-8", timeout=35)
         self.assertEqual(response.returncode, 0, response.stdout + response.stderr)
         final = json.loads(response.stdout)["data"]
         self.assertEqual(final["outcome"], "completed", final)

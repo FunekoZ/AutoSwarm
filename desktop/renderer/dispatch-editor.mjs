@@ -29,13 +29,15 @@ function models(role, settings) {
       ${candidates(role).map((row,i)=>{
         const type = Object.hasOwn(row,'model') ? 'model' : 'family', local = row.tool === 'lead';
         const exactAgy = row.tool === 'agy' && type === 'model';
+        const alias = row.tool === 'claude';
+        const placeholder = type === 'model' ? t('输入完整型号') : alias ? t('输入别名') : t('输入系列名');
         return `<div class="dp-model" data-index="${i}">
           ${grip('model',role.models.length<2)}
           <label>${t('优先级')}<input type="number" data-key="priority" value="${row.priority}" min="1" step="1" required></label>
           <label>${t('平台')}<select data-key="tool">${options({...available,[row.tool]:available[row.tool] || row.tool},row.tool)}</select></label>
           ${local ? `<span class="dp-local">${t('使用主智能体所在工具')}</span>` :
-            `<label>${t('匹配方式')}<select data-key="kind">${options({family:t('系列'),model:t('指定型号')},type)}</select></label>
-            <label>${type === 'family' ? t('模型系列') : t('完整型号')}<input data-key="name" required value="${h(row[type])}" autocomplete="off" spellcheck="false" placeholder="${type==='family'?'astra':'gpt-6.3-astra'}"></label>`}
+            `<label>${t('匹配方式')}<select data-key="kind">${options({family:alias?t('系列别名'):t('系列最新版'),model:t('指定型号')},type)}</select></label>
+            <label>${type === 'model' ? t('完整型号') : alias ? t('模型别名') : t('模型系列')}<input data-key="name" required value="${h(row[type])}" autocomplete="off" spellcheck="false" placeholder="${placeholder}"></label>`}
           <label>${t('强度')}<input data-key="effort" value="${h(row.effort)}" list="dp-efforts" placeholder="${exactAgy?t('由型号决定'):t('默认')}" ${exactAgy?'disabled':''} ${row.tool==='agy' && !exactAgy?'required':''}></label>
           <button data-edit="remove" class="icon-button" aria-label="${t('移除候选')}" ${role.models.length<2?'disabled':''}>${icon('trash')}</button>
         </div>`;

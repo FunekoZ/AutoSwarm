@@ -1,4 +1,4 @@
-# AutoSwarm Desk
+# AutoSwarm Desk · Personal
 
 English · [中文](README.zh-CN.md)
 
@@ -8,15 +8,15 @@ AutoSwarm's desktop app for Windows and macOS: talk to a private assistant and s
 
 Desk is just one user of the AutoSwarm CLI. Without Desk, AutoSwarm still works as a plugin (Skill + CLI) inside any agent; the boundary between the two is described in "Plugin core and Desk" in [docs/architecture.md](../docs/architecture.md).
 
-## Getting started
+## Personal quick start
 
-**Install**: download [AutoSwarm-Desk-Setup.exe](https://github.com/HKUDS/AutoSwarm/releases/latest/download/AutoSwarm-Desk-Setup.exe) and run it. It installs for the current user without administrator rights, adds Start menu and desktop shortcuts, and opens Desk. Python is included; the agents themselves are installed and signed in as usual. The installer is not code-signed, so Windows SmartScreen may warn the first time: choose More info → Run anyway. Desk reads AutoSwarm's record directory (`%LOCALAPPDATA%\autoswarm`, or `AUTOSWARM_HOME`); another one can be chosen in Settings.
+Follow the [Personal quick start](../README.md#quick-start) to install this branch and import the [eight-role example](../docs/examples/dispatch.json). Run this edition from source. Upstream installers and updates distribute the original Desk.
 
-**Updates**: Desk looks for a new version when it starts and every six hours, downloads it in the background and installs it when you quit Desk, or at once with "Restart to update" in the sidebar. Agents' sessions run on Desk's Python, and the installer would stop them, so while any are running the update waits for a later quit. Checks, downloads and these decisions are written to `updates.log` in Desk's data folder. Uninstall from Windows Settings → Apps; records and settings are kept. The AutoSwarm Skills Desk installed into your agents run on Desk's Python, so after uninstalling, set AutoSwarm up again as a plugin (see the main README) to keep using it in those agents.
+- **Quota and usage** shows provider balances and seven days of local token usage.
+- **Settings → Auto dispatch** manages roles, models, confirmation rules and limits. Previewing a role does not send a task.
+- Expand a handed-off subtask to see its checkpoint and replacement. The landing-page A/B session in the demo contains a sample handoff.
 
-**macOS**: download [AutoSwarm-Desk-mac-arm64.dmg](https://github.com/HKUDS/AutoSwarm/releases/latest/download/AutoSwarm-Desk-mac-arm64.dmg) for Apple silicon (M1 and later) or [AutoSwarm-Desk-mac-x64.dmg](https://github.com/HKUDS/AutoSwarm/releases/latest/download/AutoSwarm-Desk-mac-x64.dmg) for Intel Macs, open it and drag AutoSwarm Desk to Applications. Python is included. Desk is not signed with an Apple Developer ID, so the first time macOS says it cannot verify the app: choose Done, open System Settings → Privacy & Security, choose Open Anyway next to “AutoSwarm Desk” was blocked (under Security), and confirm with your password or Touch ID. The first notification asks whether Desk may send notifications: choose Allow to be alerted about approvals and questions. Desk finds your agents and the API keys your shell profile exports, as in Terminal, even when opened from Finder or the Dock. Records are in `~/Library/Application Support/autoswarm` (or `AUTOSWARM_HOME`). Closing the window keeps Desk in the menu bar; click the Dock icon to open it again. A Mac copy does not update itself: the sidebar links to a new version when there is one.
-
-**Without installing**: each release also has `AutoSwarm-Desk-<version>-win-x64.zip`; unzip it and run `AutoSwarm Desk.exe`. This copy does not update itself; the sidebar links to a new version when there is one.
+Point Desk and the CLI at the same `AUTOSWARM_HOME`. Set `AUTOSWARM_DESK_MANAGE_SKILLS=0` to skip automatic Skill installs and updates during a trial. Demo mode does not load personal dispatch settings.
 
 **From source** (Node.js 22.12.0+, Python 3.10+):
 

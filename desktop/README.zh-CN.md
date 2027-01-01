@@ -1,4 +1,4 @@
-# AutoSwarm Desk
+# AutoSwarm Desk · 个人版
 
 [English](README.md) · 中文
 
@@ -8,15 +8,15 @@ AutoSwarm 的桌面应用（Windows 和 macOS）：在一个窗口里和私人�
 
 Desk 只是 AutoSwarm CLI 的一个使用方。不装 Desk，AutoSwarm 照样以插件方式（Skill + CLI）在任意 Agent 里使用；两者的代码边界见 [docs/architecture.zh-CN.md](../docs/architecture.zh-CN.md) 的「插件核心与 Desk」。
 
-## 开始使用
+## 个人版快速开始
 
-**安装**：下载 [AutoSwarm-Desk-Setup.exe](https://github.com/HKUDS/AutoSwarm/releases/latest/download/AutoSwarm-Desk-Setup.exe) 并运行。安装到当前用户，不需要管理员权限，会创建开始菜单和桌面快捷方式，装好后自动打开。自带 Python；各个 Agent 仍按原来的方式安装和登录。安装程序没有代码签名，Windows SmartScreen 第一次可能拦截：点「更多信息 → 仍要运行」。默认读取 AutoSwarm 的记录目录（`%LOCALAPPDATA%\autoswarm`，或 `AUTOSWARM_HOME`），可在设置里换。
+请先按照[个人版首页](../README.zh-CN.md#快速开始)安装当前分支并导入[八角色示例](../docs/examples/dispatch.json)。个人版从源码运行，上游安装包和自动更新提供原版 Desk。
 
-**更新**：Desk 启动时和之后每六小时检查一次新版本，在后台下载，退出 Desk 时自动安装；也可以点侧栏的「重启并更新」立即安装。Agent 的会话运行在 Desk 自带的 Python 上，安装会中断它们，所以有 Agent 在运行时，更新等到之后再退出时安装。检查、下载和是否安装都记在 Desk 数据目录的 `updates.log` 里。卸载在 Windows「设置 → 应用」里，记录和设置会保留。Desk 为各 Agent 安装的 AutoSwarm 技能使用 Desk 自带的 Python，卸载后如果还要在这些 Agent 里用 AutoSwarm，请按主 README 以插件方式重新安装。
+- 左侧「额度与用量」显示各订阅的余额及本机最近七天的 Token 记录。
+- 「设置 → 自动派发」编辑角色、候选、确认事项和停派线。派发预览只查询候选。
+- 子任务遇到额度中断时，展开查看断点和接手方。演示空间的「落地页改版 A/B」使用示例记录。
 
-**macOS**：Apple 芯片（M1 及以后）下载 [AutoSwarm-Desk-mac-arm64.dmg](https://github.com/HKUDS/AutoSwarm/releases/latest/download/AutoSwarm-Desk-mac-arm64.dmg)，Intel 芯片下载 [AutoSwarm-Desk-mac-x64.dmg](https://github.com/HKUDS/AutoSwarm/releases/latest/download/AutoSwarm-Desk-mac-x64.dmg)，打开后把 AutoSwarm Desk 拖进「应用程序」。自带 Python。Desk 没有使用 Apple 开发者证书签名，第一次打开时 macOS 会提示无法验证：点「完成」，打开「系统设置 → 隐私与安全性」，在「安全性」下“AutoSwarm Desk”已被阻止的提示旁点「仍要打开」，再用密码或触控 ID 确认即可。第一次发通知时 macOS 会询问是否允许 Desk 发送通知，选「允许」才能收到审批和提问的提醒。从访达或 Dock 打开时，Desk 也能和终端里一样找到各个 Agent 以及 shell 配置里导出的 API 密钥。记录目录是 `~/Library/Application Support/autoswarm`（或 `AUTOSWARM_HOME`）。关闭窗口后 Desk 留在菜单栏，点 Dock 图标可重新打开。Mac 版不会自动更新，有新版本时侧栏会给出下载链接。
-
-**免安装**：每个版本也提供 `AutoSwarm-Desk-<版本>-win-x64.zip`，解压后运行 `AutoSwarm Desk.exe`。这种方式不会自动更新，有新版本时侧栏会给出下载链接。
+让 CLI 和 Desk 使用相同的 `AUTOSWARM_HOME`。首次试用可设 `AUTOSWARM_DESK_MANAGE_SKILLS=0`，避免自动安装和更新宿主的 Skill。演示空间不会读取真实派发配置。
 
 **从源码运行**（Node.js 22.12.0+、Python 3.10+）：
 

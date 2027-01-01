@@ -1,93 +1,159 @@
 <div align="center">
 
 <h1>
-  <img src="docs/assets/autoswarm/AutoSwarm-logo.png" width="48" height="48" align="absmiddle" alt="AutoSwarm logo">
-  AutoSwarm: Unify All Your Agents. Break Context Barriers.
+  <img src="docs/assets/autoswarm/AutoSwarm-logo.png" width="48" height="48" align="absmiddle" alt="">
+  AutoSwarm Personal
 </h1>
 
-[简体中文](README.zh-CN.md)
+**Route work by role and available quota. Resume from a checkpoint when a subscription runs out.**
 
-[![Paper](https://img.shields.io/badge/Paper-arXiv-B31B1B?style=flat&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2610.33048) [![Feishu](https://img.shields.io/badge/Feishu-Group-E9DBFC?style=flat)](./COMMUNICATION.md) [![WeChat](https://img.shields.io/badge/WeChat-Group-C5EAB4?style=flat&logo=wechat&logoColor=white)](./COMMUNICATION.md)
+[简体中文](README.zh-CN.md) · [Quick start](#quick-start) · [Desktop](#personal-desk) · [Eight role guides](src/autoswarm/assets/references/roles.md) · [Upstream](https://github.com/HKUDS/AutoSwarm)
 
-[![Download AutoSwarm for Windows](https://img.shields.io/badge/Download-AutoSwarm%20Desk%20for%20Windows-4176E6?style=for-the-badge)](https://github.com/HKUDS/AutoSwarm/releases/latest/download/AutoSwarm-Desk-Setup.exe) [![Download AutoSwarm for Mac (Apple silicon)](https://img.shields.io/badge/Download-macOS%20%28Apple%20silicon%29-4176E6?style=for-the-badge)](https://github.com/HKUDS/AutoSwarm/releases/latest/download/AutoSwarm-Desk-mac-arm64.dmg) [![Download AutoSwarm for Mac (Intel)](https://img.shields.io/badge/Download-macOS%20%28Intel%29-4176E6?style=for-the-badge)](https://github.com/HKUDS/AutoSwarm/releases/latest/download/AutoSwarm-Desk-mac-x64.dmg)
-
-</div>
-
-**New:** **AutoSwarm Desktop Released** — All Your Agents in One Private Workspace
-
-One window to coordinate agents, share context, review approvals, and track progress.
-
-Watch all your agents work together for you. [What AutoSwarm does](desktop/README.md)
-
-<div align="center">
-
-<a href="https://trendshift.io/repositories/82651?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-82651" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/82651" alt="HKUDS%2FAutoSwarm | Trendshift" width="250" height="55"/></a>
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3674A7?logo=python&logoColor=white)](pyproject.toml)
+[![Desk from source](https://img.shields.io/badge/Desk-Build_from_source-4176E6?logo=electron&logoColor=white)](desktop/README.md)
+[![MIT License](https://img.shields.io/badge/License-MIT-238636)](LICENSE)
 
 </div>
 
-<p align="center">
-  <a href="docs/assets/autoswarm/community-warm-carbon.png"><img src="docs/assets/autoswarm/community-warm-carbon.png" width="900" alt="AutoSwarm was starred by people affiliated with the companies, universities and research institutes shown here."></a>
-</p>
+Codex has finished checking the navigation and edited `landing.css`. Then its subscription quota runs out. **Who checks the form on a narrow screen?**
 
-## Why AutoSwarm?
-  
-**No single agent can do everything. You don’t need another agent—you need all your agents working as one.**
+AutoSwarm Personal can hand the same assignment to another eligible agent. The new session gets the original request, a checkpoint and the same working directory. It checks the files before picking up the remaining steps. You can inspect both calls from one row in Desk.
 
-Different agents come with different:
-- 🛠️ **Capabilities** — coding, research, browsing, office work, writing, computer use, and social networking;
-- 🧠 **Context and Memory** — each agent maintains its own context, with little or no sharing across agents;
-- ⚙️ **Tools and Workflows** — each agent follows its own interaction patterns and execution process;
-- 🌐 **Data and Application Ecosystems** — agents are connected to different platforms, services, files, and data.
+<p align="center"><img src="docs/assets/personal/handoff-en.png" width="850" alt="Desk demo showing Codex handing a mobile layout check to Antigravity, with completed and pending steps"></p>
 
-Today, you are forced to switch interfaces, repeat information, coordinate subtasks, and manually combine results.
+<p align="center"><sub>Desk demo · Sample task and checkpoint · Automatic handoff requires an eligible replacement.</sub></p>
 
-**AutoSwarm turns fragmented agents into one coordinated team.**
+This is [FunekoZ’s community fork](https://github.com/FunekoZ/AutoSwarm/tree/personal) of [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm). It keeps the upstream CLI, Skill and Desk, and adds a shared set of local dispatch rules. **Install this edition from the `personal` branch.** The installers in upstream Releases contain the original Desk.
 
-Give AutoSwarm a task once. It unifies all your agents into one coordinated team:
-- **Selects the right agents** based on their capabilities;
-- **Shares context and memory** across agents;
-- **Connects complementary tools** and workflows;
-- **Bridges data** and application ecosystems;
-- **Runs tasks in parallel** for faster execution;
-- **Coordinates agent collaboration** and keeps everyone aligned;
-- **Verifies and synthesizes results** into one coherent answer.
+## ✨ What changes in everyday use?
 
-<p align="center">
-  <img
-    src="docs/assets/desk/AutoSwarm_Desk.png"
-    alt="AutoSwarm Desk"
-    width="900"
-  />
-</p>
+| You want to… | What Personal does |
+| --- | --- |
+| Give the right agent a job | Choose a role once. Rank candidates by priority and available subscription quota. Preview the winner and why others were skipped. |
+| Keep instructions focused | The lead sees eight short selection rules. A worker gets its own detailed guide and assignment. Edit either without maintaining a second prompt list. |
+| Use more than one subscription | Set separate limits for five-hour and weekly windows. Compare weekly headroom between tied external candidates. Keep metered accounts out of automatic dispatch. |
+| Continue after a quota stop | On a confirmed quota stop, eligible tasks can switch once. If the assignment has changed or permissions cannot be preserved, the checkpoint stays available for review. |
 
-## 📰 News
+## Quick start
 
-- **2027-01-01** 🖥️ **[Desk 0.1.4](https://github.com/HKUDS/AutoSwarm/releases/tag/desk-v0.1.4)** — Desk now keeps same-name attachments, skips damaged records when listing tasks, and lets you load earlier steps past oversized events.
-- **2026-12-30** 🛠️ **[Desk event history](https://github.com/HKUDS/AutoSwarm/pull/103)** — The source build keeps complete events at page boundaries and lets you load earlier steps past an oversized event, even while a task is running.
-- **2026-12-29** 🛠️ **[Task history fix](https://github.com/HKUDS/AutoSwarm/pull/102)** — The source build skips damaged task records when listing calls or checking approvals. Opening a damaged record still reports the error.
-- **2026-12-28** 📎 **[Attachment fix](https://github.com/HKUDS/AutoSwarm/pull/101)** — The source build now preserves all files when attachment names collide and cleans up incomplete batches after a copy error.
-- **2026-12-24** 🖥️ **[Desk 0.1.3](https://github.com/HKUDS/AutoSwarm/releases/tag/desk-v0.1.3)** — Desk for Windows and macOS now finds projects across 14 agents, adds Antigravity, and fixes Codex shutdown delays.
+You need Git and Python 3.10+. Start in a new directory. The [example configuration](docs/examples/dispatch.json) keeps all external providers disabled. **The first preview sends no task and needs no provider login.**
+
+```sh
+git clone --branch personal --single-branch https://github.com/FunekoZ/AutoSwarm.git
+cd AutoSwarm
+```
+
+**Windows · PowerShell**
+
+```powershell
+python -m venv .venv
+$env:AUTOSWARM_HOME = "$HOME/.autoswarm-personal"
+.\.venv\Scripts\python.exe -m pip install .
+.\.venv\Scripts\python.exe -m autoswarm config --import-dispatch docs/examples/dispatch.json
+.\.venv\Scripts\python.exe -m autoswarm preview --role ordinary
+```
+
+**macOS / Linux · shell**
+
+```sh
+python3 -m venv .venv
+export AUTOSWARM_HOME="$HOME/.autoswarm-personal"
+.venv/bin/python -m pip install .
+.venv/bin/python -m autoswarm config --import-dispatch docs/examples/dispatch.json
+.venv/bin/python -m autoswarm preview --role ordinary
+```
+
+Look for `"decision": "lead"` and `"fallback": false`. Codex is listed as `disabled`. The example deliberately selects the lead’s own host. With this result, `run` returns instructions for the host to use with its native worker mechanism. This choice does not start an external worker.
+
+Keep using the same `AUTOSWARM_HOME` for Desk, the CLI and Skill. Set it again in a new terminal. **Importing again replaces dispatch rules**, so merge edits before reimporting. The commands below use `autoswarm` from the activated virtual environment. You can also use the Python module invocation above.
+
+## Personal Desk
+
+From the repository root, use Node.js 22.12+ and the same terminal as above. The following launch skips automatic Skill installation and updates.
+
+```powershell
+# PowerShell
+$env:AUTOSWARM_DESK_MANAGE_SKILLS = "0"
+$env:AUTOSWARM_DESK_PYTHON = (Resolve-Path .\.venv\Scripts\python.exe).Path
+cd desktop
+npm ci
+npm start -- --quota
+```
 
 <details>
-<summary>Earlier news</summary>
+<summary>macOS launch command</summary>
 
-- **2026-12-23** 📂 **[Projects from 14 agents](https://github.com/HKUDS/AutoSwarm/pull/95)** — Desk finds local projects from agents including Antigravity. Browse six at first, show 12 more at a time, or search the full list to start a new session.
-- **2026-12-21** 🛠️ **[Codex shutdown fix](https://github.com/HKUDS/AutoSwarm/pull/96)** — If Codex stays open for five seconds after its final reply, AutoSwarm stops it and keeps the result. Unexpected nonzero exits still count as failures.
-- **2026-12-18** 💬 **[Resume past conversations](https://github.com/HKUDS/AutoSwarm/pull/99)** — The AutoSwarm Skill now guides agents to find conversations by project and title or ID, then resume them using native tools.
-- **2026-12-17** 🤖 **[Antigravity](https://github.com/HKUDS/AutoSwarm/pull/92)** — Our 14th agent is available from source. Sign in with `agy` to delegate tasks to Antigravity and follow up in the same session.
-- **2026-12-14** 🛡️ **Desk security update** — Upgraded Electron to 45.7.0 and patched [dependencies flagged in #91](https://github.com/HKUDS/AutoSwarm/issues/91). The Send button now stays visible in narrow Mac windows.
-- **2026-12-09** 🛠️ **Skill startup fix** — The [launcher command](https://github.com/HKUDS/AutoSwarm/commit/a341d06d782c8c73dacca9078b0e9e3c825747bb) now quotes paths with spaces so agents can run it as written.
-- **2026-11-26** 🤖 **[Desk 0.1.2](https://github.com/HKUDS/AutoSwarm/releases/tag/desk-v0.1.2)** — Run WorkSwarm as one agent or a team. Turns no longer get stuck on “Stopping”, and the assistant remembers your scroll position.
-- **2026-11-20** 🔎 **[Desk 0.1.1](https://github.com/HKUDS/AutoSwarm/releases/tag/desk-v0.1.1)** — Desk reads tool calls, replies and token usage directly from more agents’ session records.
-- **2026-11-08** 🍎 **[Desk for macOS](desktop/README.md)** — Download Desk for [Apple silicon](https://github.com/HKUDS/AutoSwarm/releases/latest/download/AutoSwarm-Desk-mac-arm64.dmg) or [Intel](https://github.com/HKUDS/AutoSwarm/releases/latest/download/AutoSwarm-Desk-mac-x64.dmg) with Python included.
-- **2026-11-06** 🖥️ **[Desk for Windows](https://github.com/HKUDS/AutoSwarm/releases/tag/desk-v0.1.0)** — Manage conversations and approvals in one window. The [installer](https://github.com/HKUDS/AutoSwarm/releases/latest/download/AutoSwarm-Desk-Setup.exe) includes Python and automatic updates.
-- **2026-10-20** 🐝 **OpenOPC → AutoSwarm** — AutoSwarm v2 coordinates the agents you already use. The full [v1.0.0 source](autoswarm-v1.0.0/ARCHIVE.md) remains available.
+```sh
+export AUTOSWARM_DESK_MANAGE_SKILLS=0
+export AUTOSWARM_DESK_PYTHON="$PWD/.venv/bin/python"
+cd desktop
+npm ci
+npm start -- --quota
+```
 
 </details>
 
-<div align="center">
+### See which subscription has room
 
-## 🤖 Agents AutoSwarm Can Call
+Open **Quota and usage** to see balances, resets and average consumption per window. Antigravity reports Gemini and third-party models in separate pools. The seven-day table counts tokens in local logs. Partial reads are labeled and the daily average is omitted. Token counts never determine your subscription balance.
+
+<p align="center"><img src="docs/assets/personal/quota-en.png" width="820" alt="Sample five-hour and weekly balances above a separate seven-day local token table"></p>
+<p align="center"><sub>Illustrative balances and token counts in the real Desk interface.</sub></p>
+
+### Decide who takes each assignment
+
+Open **Settings → Auto dispatch**. Set the selection rule, candidate models, priority, reasoning effort and fallback for each role. The **Ask me first** text goes to the lead. Native approvals and billing checks still apply separately.
+
+<p align="center"><img src="docs/assets/personal/roles-en.png" width="850" alt="General work settings with Codex first, a same-host candidate second, and the Preview tab"></p>
+<p align="center"><sub>Example configuration. The bundled role guides and starter text are in Chinese. You can edit them in Desk.</sub></p>
+
+The [eight role guides](src/autoswarm/assets/references/roles.md) cover the lead, planner, deputy, secretary, design and writing, complex work, general work and repetitive work. For example, the deputy independently challenges a judgment when a counterexample could change the decision. The secretary tracks dependencies and handoffs across workers. Each has its own instructions.
+
+## From preview to a real task
+
+1. Copy [dispatch.json](docs/examples/dispatch.json) outside the checkout. In the copy, set `tools.<id>.enabled` to `true` for an installed CLI. Use `codex`, `agy` (Antigravity) or `claude` (Claude Code). Set `billing` to `"plan"` **only for a confirmed subscription**. Claude Code also needs a valid statusLine reading.
+2. Choose an actual model ID or a family available in that CLI. Replace the illustrative candidates under `roles[].models`. For automatic handoff, the role needs another eligible external candidate that can preserve the original permissions. Only allow providers you trust with the assignment and checkpoint.
+3. Import the edited file with `autoswarm config --import-dispatch PATH`. Provider switches and billing mode are set in JSON. Edit role rules and limits in Desk, save, then preview.
+
+```sh
+autoswarm roles --summary
+autoswarm roles --role deputy
+autoswarm preview --role ordinary
+```
+
+Lower priority numbers go first. Tied external candidates are sorted by **weekly quota remaining minus the fraction of the week left**, in percentage points. Same-host entries retain their positions. A balance below either configured limit, a stale or missing reading, or metered billing excludes a candidate from automatic use.
+
+To start a real task, prepare `task.txt` and run `autoswarm run --role ordinary --input task.txt` in the project directory. An `external` choice sends work to the selected CLI and can consume quota. An `ask` decision requires your input.
+
+### What a checkpoint preserves
+
+A first `run --role` delegated to Codex or Claude Code can hand off **once** on a confirmed native quota event. The foreground command follows the replacement. For background work, the parent’s normal `wait` triggers the check. With `wait --any`, follow the new `call_id` in `handoff_started`.
+
+The checkpoint contains available plan steps, recent operation states and file paths. A fresh session checks the working tree. It does not inherit the full native conversation. Ordinary HTTP 429 responses, login errors and model-written text do not trigger a handoff.
+
+Use `--no-auto-handoff` to require review, `autoswarm handoff CALL_ID` to inspect a checkpoint, or `wait --peek` to observe without dispatching. Named calls, resumed sessions and native parent notifications do not automatically switch providers.
+
+**Try the demo** in Desk settings. Open the landing-page A/B session and expand its subtask. Demo mode uses sample data and keeps personal settings and quota queries offline.
+
+## 🧰 Integration and project notes
+
+- [Desktop guide](desktop/README.md) · [Architecture](docs/architecture.md) · [Setup and recovery](src/autoswarm/assets/references/setup.md)
+- [Agent capabilities and data access](src/autoswarm/assets/references/agent-capabilities.md) · [Communication](src/autoswarm/assets/references/communication.md) · [Approvals and questions](src/autoswarm/assets/references/interactions.md)
+- [Contributing and local checks](CONTRIBUTING.md) · [License](LICENSE) · [Original project](https://github.com/HKUDS/AutoSwarm)
+
+<details>
+<summary>Use Personal as a Skill or update an existing installation</summary>
+
+After installing the package, run `autoswarm setup --host codex` from the same environment, replacing `codex` with the intended host. This installs the Skill and its runtime. Use `--skill-dir PATH` for a separate copy and follow the returned host instructions. A host must support local command execution. Run `autoswarm agents` to check CLI discovery. A live `doctor --probe` consumes model calls.
+
+To update, collect active tasks, preserve local edits, then run `git pull --ff-only` on `personal`. Reinstall the package from this checkout and run setup again from the updated environment, keeping the original data directory and host paths. Rebuild Desk if you use it.
+
+</details>
+
+<details>
+<summary>Supported agents and automatic routing</summary>
+
+You can target the following agents by name through AutoSwarm. Personal routes roles to the current host, Codex, Claude Code and Antigravity. Only a confirmed quota stop from Codex or Claude Code can trigger automatic handoff. See [provider capabilities](src/autoswarm/assets/references/agent-capabilities.md).
 
 <table width="100%">
   <tr>
@@ -114,69 +180,14 @@ Give AutoSwarm a task once. It unifies all your agents into one coordinated team
   </tr>
 </table>
 
-</div>
+</details>
 
-AutoSwarm works across Windows, macOS, and Linux. Use AutoSwarm through:
-- **Desktop apps** — [AutoSwarm Desk for Windows and macOS (private assistant and live collaboration)](desktop/README.md)
-- **Command-line interfaces (CLI)**
-- **IDE extensions**
-- **Skill-enabled agent environments**
+## 🙏 Acknowledgments
 
-The main host needs Skill support and local command execution. Collaborators need compatible local CLIs; your assistant can help connect missing ones.
+[FunekoZ](https://github.com/FunekoZ) maintains this edition. Credit for the underlying agent runtime, communication protocols and Desk goes to the maintainers and contributors of [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm). The original [MIT license and copyright notice](LICENSE) are preserved.
 
-## 🖥️ AutoSwarm Desk App
-
-<p align="center"><img src="docs/assets/desk/desk-en.png" width="880" alt="AutoSwarm Desk app"></p>
-
-## 🚀 Easy to use
-
-One Lightweight Plug-in. Any Agent as Your Entry Point. All Your Agent at Work.
-
-### How to Use AutoSwarm
-
-This personal branch supports [role-based dispatch](README.zh-CN.md#自用分支的首次派发). Import a local role configuration once with `autoswarm config --import-dispatch PATH`. The lead's selection criteria and `roles --summary` both read `dispatch.roles[].what` in the active `config.json`. Use `roles --role lead` to see the current instructions and `preview --role ID` to check candidates. Each worker launched by `run --role ID --input task.txt` receives only its own [guide](src/autoswarm/assets/references/roles.md) on the first turn. A `lead` or `ask` decision starts no external call. Without imported rules, the usual provider commands still apply.
-
-Give AutoSwarm to any agent you already use and ask:
-
-```bash
-Install or update AutoSwarm for this agent. Reuse my existing configuration and verify which locally installed agents are available.
-```
-
-Your assistant will report which collaborators are ready. To add another, tell it the agent's name; it will handle setup and verification.
-
-Then start any task with:
-
-```bash
-Use AutoSwarm to read these 100 documents and summarize the key approaches and disagreements.
-```
-
-AutoSwarm selects, connects, and coordinates the right agents for every task.
-
-## 🤖 AutoSwarm in Action
-
-<div align="center">
-
-<!-- GitHub-native video attachment, hosted in https://github.com/HKUDS/AutoSwarm/issues/67. -->
-https://github.com/user-attachments/assets/89a077a9-168e-441f-8aac-48de321aa968
-
-</div>
-
-## 🗺️ Roadmap
-
--🔌 **Expand Integrations** — Support more agent products, models, tools, and native capabilities.<br>
--🤝 **Improve Coordination** — Strengthen context sharing, communication, task routing, and parallel execution.<br>
--🛡️ **Enhance Reliability** — Improve setup, monitoring, error recovery, verification, and overall user experience.
-
-## 👥 Maintainers
-
-<table>
-  <tr>
-    <td align="center"><a href="https://github.com/LZH-YS1998"><img src="https://avatars.githubusercontent.com/u/90381931?v=4&amp;s=80" width="80" height="80" alt="Zhonghang Li"><br><strong>Zhonghang Li</strong></a></td>
-    <td align="center"><a href="https://github.com/Zongwei9888"><img src="https://avatars.githubusercontent.com/u/145887958?v=4&amp;s=80" width="80" height="80" alt="Zongwei Li"><br><strong>Zongwei Li</strong></a></td>
-  </tr>
-</table>
-
-## 🤝 Contributors
+<details>
+<summary>Upstream contributors and paper citation</summary>
 
 <!-- contributors:start -->
 <p>
@@ -193,9 +204,7 @@ https://github.com/user-attachments/assets/89a077a9-168e-441f-8aac-48de321aa968
 </p>
 <!-- contributors:end -->
 
-## 🌟 Citation
-
-If you find this work helpful to your research, please kindly consider citing our paper.
+[AutoSwarm: Automating Agent Swarms](https://arxiv.org/abs/2610.33048)
 
 ```bibtex
 @misc{li2026autoswarm,
@@ -206,61 +215,4 @@ If you find this work helpful to your research, please kindly consider citing ou
 }
 ```
 
-## For agents: How to use AutoSwarm
-
-<details>
-<summary>Installation and updates — instructions for the configuring agent (click to expand)</summary>
-
-### Install
-
-1. Inspect the current host and existing Python 3.10+ / CLI installations. Reuse native models, credentials, proxy settings and project context. Ask before installing a missing provider CLI; configure only the agents needed.
-2. For a first installation, use `git clone` to obtain the official repository, then install the package and Skill for the **current host**. Reuse an existing checkout when available. Example for Codex:
-
-   ```bash
-   git clone https://github.com/HKUDS/AutoSwarm.git
-   cd AutoSwarm
-   uv tool install --force .
-   autoswarm setup --host codex
-   ```
-
-   Other host IDs: `claude-code`, `opencode`, `cursor`, `copilot`, `muse`, `codebuddy`, `hermes`, `nanobot`, `dsh`, `grok`, `kimi`, `jiuwen`, `antigravity`. Without uv, use a dedicated Python 3.10+ environment and `python -m pip install .`; keep its interpreter available. Do not reuse the archived v1 environment.
-3. Read the installed `SKILL.md` at the path returned by setup. It contains the launcher argv and usage instructions. Use that exact launcher when the App cannot find `autoswarm`. Run `agents` in the actual host environment; if needed, merge an existing CLI's absolute argv into `providers.<provider>.command` in the reported AutoSwarm home/config.json, using a stable entry (the installer's shim or fixed binary), never a version-specific folder that the agent's own updates delete. Preserve unrelated settings.
-4. Verify requested providers in the actual project, replacing the example provider and directory as appropriate:
-
-   ```bash
-   autoswarm doctor --agent codex --probe --cwd /path/to/project
-   ```
-
-   Repeat `--agent` for several providers. This spends model calls to check a reply and native resume; `verified: true` confirms the probe. Version checks only establish executable discovery. An empty native authentication list does not prove that login is required. Handle pending native approvals/questions under the installed Skill's rules, then finish verification.
-
-Setup installs the Skill, its runtime and the host's integration. Follow the returned reload/trust instructions, then briefly name the verified collaborators and explain that the user can request others by name. If none are ready, propose connecting a suitable agent; obtain any missing installation authorization and handle configuration and verification. See [configuration and recovery](src/autoswarm/assets/references/setup.md) for native profiles, permissions and connection diagnostics.
-
-### Update an existing installation
-
-Obtain the requested revision from the original source. For an existing Git checkout, preserve local edits, collect active delegated work, then run on the intended branch:
-
-```bash
-git pull --ff-only
-uv tool install --reinstall .
-autoswarm setup --host codex
-```
-
-Use the actual host, existing AutoSwarm home and original installation destinations. Put `--home <existing-home>` before `setup` when needed; retain custom `--skill-dir`, `--settings-file` and `--plugin-dir` values. Refresh each host installation in use. For pip installations, use the existing dedicated interpreter to run `python -m pip install --force-reinstall .`, then `python -m autoswarm setup --host codex` with the same options.
-
-Run setup **from the updated package**: the installed Skill has its own runtime copy, so updating the checkout or package alone is insufficient. The old Skill launcher cannot fetch a new version. Keep configuration, records and native authentication, reload the host as required, read the refreshed Skill and verify the needed providers. Finish with the same brief collaborator summary as installation. There is no automatic updater. See [upgrade details](src/autoswarm/assets/references/setup.md#upgrades).
-
-### Use and recover
-
-After a confirmed Codex or Claude Code quota stop, a foreground worker started with `run --role` or the parent's normal `wait` can [hand off once](README.zh-CN.md#额度耗尽后的接续) to another eligible provider in the same role. Use `--no-auto-handoff` at launch to require manual review. A single wait follows the new call. For a `handoff_started` event, replace the pending `handoff_from` ID with its `call_id`. Use `inspect` or `wait --peek` for observation.
-
-To check the workspace and progress manually, preview with `autoswarm handoff <call-id>`. If sharing the assignment and progress is approved, add `--agent <provider>` to start a fresh worker in the same workspace. Use `wait` with the new ID. In a standalone terminal, pass the original `--controller <id>` before the subcommand.
-
-Direct handoff requires a self-contained, single-turn assignment. If the preview says `review_required` or permissions cannot be preserved, check the latest instructions, approvals and side effects before using `run` for the remaining work. If the replacement fails to sign in before receiving the task, you can choose another with the original ID. Once work may have started, repeating the command returns the existing replacement ID.
-
-Follow the installed Skill to select agents, delegate ready work, collect results with `wait --any`, handle intermediate questions/approvals and verify deliverables before answering. Ordinary tasks use the current conversation; native wake-up is optional and needs a supported host binding.
-
-Read only the relevant references: [capabilities and data scope](src/autoswarm/assets/references/agent-capabilities.md), [communication](src/autoswarm/assets/references/communication.md), [native interactions](src/autoswarm/assets/references/interactions.md), [model selection](src/autoswarm/assets/references/models.md). Diagnose retained calls and logs before retrying uncertain operations.
-
 </details>
-
-[Architecture](docs/architecture.md) · [Contributing and validation](CONTRIBUTING.md) · [MIT License](LICENSE)

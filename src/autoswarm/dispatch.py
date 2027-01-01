@@ -20,11 +20,25 @@ PREFERENCES = {
 }
 
 
-def instructions(role_id="lead"):
-    """Read only the requested role. Custom IDs never become file paths."""
+def _descriptions(settings):
+    return [{"id": role["id"], "name": role.get("name", role["id"]), "what": role.get("what", "")}
+            for role in settings["roles"]]
+
+
+def instructions(role_id="lead", settings=None):
+    """Render the lead's selection criteria from the same data as roles --summary."""
     if role_id not in BUILTIN_ROLES:
         return ""
-    return (ROLE_DIR / f"{role_id}.md").read_text(encoding="utf-8")
+    guide = (ROLE_DIR / f"{role_id}.md").read_text(encoding="utf-8")
+    if role_id != "lead":
+        return guide
+    lines = []
+    for role in _descriptions(settings or {"roles": []}):
+        label = f"`{role['id']}`"
+        if role["name"] != role["id"]:
+            label += f" {role['name']}"
+        lines.append(f"- {label}  {role['what']}".rstrip())
+    return guide.replace("<!-- role-selection -->", "\n".join(lines))
 
 
 def _check(condition, message):
@@ -56,6 +70,7 @@ def _validate(settings):
         _check(isinstance(role, dict) and _text(role.get("id")) and role["id"] not in seen,
                "Each role needs a unique id")
         seen.add(role["id"])
+        _check(isinstance(role.get("what", ""), str), f"Role {role['id']} needs a text selection criterion")
         if "coordination" in role:
             prefs = role["coordination"]
             _check(role["id"] == "secretary" and isinstance(prefs, dict)
@@ -195,11 +210,10 @@ def coordination_advice(role):
 
 
 def summaries(config):
-    """Display text is never consulted when planning or selecting an agent."""
+    """Expose the same selection criteria without loading any detailed guides."""
     if "dispatch" not in config:
         return {"roles": []}
-    return {"roles": [{"id": role["id"], "name": role.get("name", role["id"]), "what": role.get("what", "")}
-                      for role in _validate(config["dispatch"])["roles"]]}
+    return {"roles": _descriptions(_validate(config["dispatch"]))}
 
 
 def _find_role(settings, role_id):
@@ -211,8 +225,9 @@ def _find_role(settings, role_id):
 
 
 def role_guide(config, role_id):
-    role = _find_role(_validate(config.get("dispatch")), role_id)
-    return {**_role_info(role), "instructions": instructions(role["id"])}
+    settings = _validate(config.get("dispatch"))
+    role = _find_role(settings, role_id)
+    return {**_role_info(role), "instructions": instructions(role["id"], settings)}
 
 
 def preview(config, role_id=None):
@@ -220,7 +235,7 @@ def preview(config, role_id=None):
         return {"roles": [], "ask_first": ""}
     settings = _validate(config.get("dispatch"))
     if role_id is None:
-        return {"instructions": instructions("lead"), "ask_first": settings.get("ask_first", ""),
+        return {"instructions": instructions("lead", settings), "ask_first": settings.get("ask_first", ""),
                 "roles": [{"id": r["id"], "name": r.get("name", r["id"])} for r in settings["roles"]]}
     role = _find_role(settings, role_id)
     tools = {item["tool"] for item in role["models"]}

@@ -156,7 +156,7 @@ class Native:
         guide = ""
         if settings:
             from .dispatch import instructions
-            guide = instructions(role)
+            guide = instructions(role, settings)
         if (self.task.get("communication") or guide) and not self.task.get("message_only"):
             text += context(self.task)
         if guide and role == "lead":

@@ -23,7 +23,7 @@ def parser() -> argparse.ArgumentParser:
     desk_cli.register(commands)
     item = commands.add_parser("roles", help="Read lead instructions, confirmation rules and the role index offline")
     view = item.add_mutually_exclusive_group()
-    view.add_argument("--summary", action="store_true", help="Show short role descriptions without querying providers")
+    view.add_argument("--summary", action="store_true", help="List the selection criteria used by the lead without querying providers")
     view.add_argument("--role", help="Read one role's working instructions by ID or name without querying providers")
     commands.add_parser("preview", help="Check a role without sending a prompt").add_argument("--role", required=True)
     for name in ("agents", "doctor"):
@@ -204,7 +204,7 @@ def dispatch(args, records: Records):
                 choice = preview(config, args.role)
                 if choice["decision"] == "lead":
                     # An in-host worker has no AutoSwarm runner to supply its instructions.
-                    return {**choice, "instructions": instructions(choice["id"])}
+                    return {**choice, "instructions": instructions(choice["id"], config["dispatch"])}
                 if choice["decision"] != "external":
                     return choice
                 selected = choice["candidates"][0]

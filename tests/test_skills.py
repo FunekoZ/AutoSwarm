@@ -190,12 +190,14 @@ class SkillSwitchTests(unittest.TestCase):
     def test_main_receives_only_lead_instructions_once_when_enabled(self):
         install(self.records, "codex", discover_agents=False)
         config = self.records.config()
+        role_selection = "Coordinate the initial assignment."
         config["dispatch"] = {"ask_first": "Ask before paid work.", "tools": {}, "roles": [
-            {"id": "lead", "what": "Short label only", "models": [{"tool": "lead"}]}]}
+            {"id": "lead", "what": role_selection, "models": [{"tool": "lead"}]}]}
         write_json(self.records.home / "config.json", config)
         task, result = self.start("codex", True)
         self.assertEqual(task["prompt"], "work")
-        self.assertNotIn("Short label only", result["content"])
+        self.assertEqual(result["content"].count(role_selection), 1)
+        self.assertNotIn("<!-- role-selection -->", result["content"])
         self.assertEqual(re.findall(r"(?m)^## (\w+) ", result["content"]), ["lead"])
         self.assertNotIn("独立判断。", result["content"])
         self.assertIn("Ask before paid work.", result["content"])

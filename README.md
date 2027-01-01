@@ -134,7 +134,7 @@ One Lightweight Plug-in. Any Agent as Your Entry Point. All Your Agent at Work.
 
 ### How to Use AutoSwarm
 
-This personal branch supports [role-based dispatch](README.zh-CN.md#自用分支的首次派发). Import a local role configuration once with `autoswarm config --import-dispatch PATH`. Use `roles --summary` for short descriptions. The lead starts with its own instructions and a [role index](src/autoswarm/assets/references/roles.md). Use `roles --role deputy` for the review procedure and `preview --role ID` to check candidates. Each worker launched by `run --role ID --input task.txt` receives only its own guide on the first turn. A `lead` or `ask` decision starts no external call. Without imported rules, the usual provider commands still apply.
+This personal branch supports [role-based dispatch](README.zh-CN.md#自用分支的首次派发). Import a local role configuration once with `autoswarm config --import-dispatch PATH`. The lead's selection criteria and `roles --summary` both read `dispatch.roles[].what` in the active `config.json`. Use `roles --role lead` to see the current instructions and `preview --role ID` to check candidates. Each worker launched by `run --role ID --input task.txt` receives only its own [guide](src/autoswarm/assets/references/roles.md) on the first turn. A `lead` or `ask` decision starts no external call. Without imported rules, the usual provider commands still apply.
 
 Give AutoSwarm to any agent you already use and ask:
 

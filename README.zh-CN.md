@@ -51,9 +51,9 @@ https://github.com/user-attachments/assets/89a077a9-168e-441f-8aac-48de321aa968
 
 ### 自用分支的首次派发
 
-用 `autoswarm roles --summary` 快速查看角色名称和一句话简介。查看摘要不会查询模型或额度，修改简介也不会改变分工。
+每个角色的一句话说明就是主智能体判断何时使用该角色的依据。在当前 AutoSwarm 数据目录的 `config.json` 中找到 `dispatch.roles` 里对应的 `id`，修改它的 `what` 即可。用 `autoswarm roles --summary` 查看这些说明，用 `autoswarm roles --role lead` 查看主智能体实际收到的「选择职责」段落。两者每次读取同一份配置，不需要重装 Skill。已开始的会话要重新读取 `roles` 才能看到修改。
 
-每个角色各有一份[职责文件](src/autoswarm/assets/references/roles.md)。`autoswarm roles` 只返回主智能体的职责、确认事项和角色索引。启用角色配置后，`run --role lead`、Desk 私人助理创建的主会话和在 Desk 中明确启用 AutoSwarm 的新主会话，首轮只加载[主智能体职责](src/autoswarm/assets/references/roles/lead.md)和确认事项。
+每个角色各有一份[职责文件](src/autoswarm/assets/references/roles.md)。`autoswarm roles` 只返回主智能体的职责、确认事项和角色索引。启用角色配置后，`run --role lead`、Desk 私人助理创建的主会话和在 Desk 中明确启用 AutoSwarm 的新主会话，首轮使用[主智能体模板](src/autoswarm/assets/references/roles/lead.md)与当前配置生成职责说明。修改 `what` 不会改写其他角色的执行细则、模型顺序和额度限制。
 
 需要互审时，用 `autoswarm roles --role 副手` 单独读取[副手职责](src/autoswarm/assets/references/roles/deputy.md)。所有 `roles` 查询均不访问模型目录或额度。用 `preview --role ID` 查看该角色的候选，实际派发时会复查。按角色外派时，执行者首轮只收到自己的职责和任务所需信息。续聊和消息唤醒保留角色，不重复附上规则。自定义角色没有对应文件时，由主智能体在委托中明确职责。
 
@@ -71,7 +71,7 @@ autoswarm preview --role ordinary
 autoswarm run --role ordinary --input task.txt --background
 ```
 
-首次导入会将角色、确认规则、工具开关、计费方式、停用型号和额度界线写入本机 `config.json` 的 `dispatch`。再次导入会更新该部分。旧配置的秘书没有 `coordination` 时，保留本机已设置的秘书偏好和对应摘要。原工作台无需运行。程序路径和登录环境沿用 AutoSwarm。预览不创建任务，`resume` 仍沿用原会话。
+首次导入会将角色、确认规则、工具开关、计费方式、停用型号和额度界线写入本机 `config.json` 的 `dispatch`。再次导入会更新该部分，包括选角条件。旧配置的秘书没有 `coordination` 时，保留本机已设置的秘书偏好和对应的 `what`。原工作台无需运行。程序路径和登录环境沿用 AutoSwarm。预览不创建任务，`resume` 仍沿用原会话。
 
 优先级数字越小越靠前。旧版 `order` 按配置顺序，`spare` 默认同级。同级外派候选按周剩余额度减去本周剩余时间的百分比排序，同端保留原位。任一已知窗口低于停派线即停，默认 1%。按量、未知或过期的候选不参与自动派发。只有用户明确批准后，才能用 `--agent` 和 `--model` 点名并分别加 `--allow-metered` 或 `--allow-unknown`。Antigravity 的 Gemini 和第三方模型分别判断，Claude Code 的订阅模式需要有效的 statusLine 读数。
 

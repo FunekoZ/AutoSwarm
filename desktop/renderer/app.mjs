@@ -2,7 +2,7 @@ import { marked } from '../node_modules/marked/lib/marked.esm.js';
 import DOMPurify from '../node_modules/dompurify/dist/purify.es.mjs';
 import { project, providers, labels, count, taskTitle, logoFile } from './model.mjs';
 import { escape, quotaPage, handoffStatus, handoffDetails } from './personal.mjs';
-import { createEditor, dispatchEntry } from './dispatch-editor.mjs';
+import { createEditor } from './dispatch-editor.mjs';
 import { createDemo } from '../electron/sample.mjs';
 import { combine, activity, turns } from './streams.mjs';
 import { processView } from './stream-ui.mjs';
@@ -34,11 +34,19 @@ const settings = document.querySelector('#settings');
 const detail = document.querySelector('#detail');
 let data = { calls: {}, agents: {}, requests: {}, messages: {}, warnings: [] }, view = project(data);
 let selected = null, overview = true, expanded = new Set(), search = '', collapsed = false, assistantDockClosed = false;
-let quotaOpen = false, quotaState = {}, quotaEpoch = 0, openedOnce = false;
-const editor = createEditor(document.querySelector('#dispatch-editor'), () => {
+let personalPage = null, quotaState = {}, quotaEpoch = 0, openedOnce = false;
+const editorPane = document.createElement('section');
+editorPane.id = 'dispatch-editor';
+editorPane.setAttribute('aria-labelledby','subagents-title');
+const editor = createEditor(editorPane);
+const limitsEditor = createEditor(document.querySelector('#quota-limits'), { limitsOnly:true, onSave() {
   quotaState = {}; quotaEpoch++;
-  if (quotaOpen) loadQuota();
-});
+  if (personalPage === 'quota') loadQuota();
+}});
+function openEditor(target) {
+  const home = data.home;
+  target.open((action, value) => desk.dispatch(home, action, value));
+}
 async function loadQuota() {
   if (quotaState.loading || isDemo || !assistantSettings.ready) return;
   const epoch = ++quotaEpoch;
@@ -50,7 +58,7 @@ async function loadQuota() {
   } catch (failure) {
     if (epoch === quotaEpoch) quotaState = {report:quotaState.report, error:failure.message};
   }
-  if (epoch === quotaEpoch && quotaOpen) render();
+  if (epoch === quotaEpoch && personalPage === 'quota') render();
 }
 const dockState = new Map();
 // The replacement represents the task in the dock. Keep both calls in
@@ -184,7 +192,7 @@ const tabKey = () => overview ? 'assistant' : selected;
 // Which page render shows, and where the user scrolled the private assistant's pages (absent: at the latest message).
 let shownPage = '';
 const assistantScroll = new Map();
-const pageOf = () => quotaOpen ? 'quota' : workerId && view.nodes.has(workerId) ? 'worker:' + workerId : composing ? 'new' : overview ? `assistant:${view.assistant?.id}:${tabOf()}` : 'session:' + selected;
+const pageOf = () => personalPage || (workerId && view.nodes.has(workerId) ? 'worker:' + workerId : composing ? 'new' : overview ? `assistant:${view.assistant?.id}:${tabOf()}` : 'session:' + selected);
 const assistantChat = page => /^assistant:.*:chat$/.test(page);
 const tabOf = () => tabs.get(tabKey()) || 'chat';
 const tabBar = () => `<div class="page-tabs" role="tablist" aria-label="${t('视图')}">${[['chat', '对话'], ['trace', '轨迹']].map(([key, label]) => `<button type="button" role="tab" class="page-tab ${tabOf() === key ? 'is-active' : ''}" aria-selected="${tabOf() === key}" data-tab="${key}">${t(label)}</button>`).join('')}</div>`;
@@ -500,7 +508,22 @@ function render(follow = false) {
   copies.clear(); copySeq = 0;
   app.classList.toggle('collapsed', collapsed);
   app.classList.toggle('worker-page', !!workerId);
-  app.innerHTML = `${workerId ? workerSidebar() : sidebar()}<main>${workerId && view.nodes.has(workerId) ? '' : header()}${browserPreview ? `<div class="preview-banner" role="status"><span>${t('浏览器预览 · 当前为示例数据，可切换会话、展开子任务查看')}</span><button data-action="settings">${t('连接真实记录 ↗')}</button></div>` : isDemo ? `<div class="preview-banner demo-banner" role="status"><span>${t('演示空间 · 示例数据，不连接真实 Agent，也不改动你的记录')}</span><button data-action="exit-demo">${t('退出演示，回到我的记录')}</button></div>` : ''}${status !== 'ready' ? `<div class="connection-banner ${status === 'error' ? 'error' : ''}" role="status">${escape(status === 'error' ? t(error) : t('正在读取本地记录…'))}<button data-action="reconnect">${t('重新连接')}</button></div>` : ''}${workerId && view.nodes.has(workerId) ? workerPage(view.nodes.get(workerId)) : quotaOpen ? quotaPage(quotaState, assistantSettings.ready) : composing ? newSessionPage() : overview ? overviewPage() : current() ? sessionPage(current()) : emptyPage()}</main>`;
+  if (personalPage === 'subagents') {
+    // The sidebar receives live task updates. Keep the editor mounted so these
+    // updates never steal focus or interrupt an in-progress edit.
+    if (!editorPane.isConnected) {
+      app.innerHTML = `${sidebar()}<main>${header()}</main>`;
+      app.querySelector('main').append(editorPane);
+      openEditor(editor);
+    } else {
+      app.querySelector(':scope > aside').outerHTML = sidebar();
+      app.querySelector('main > .page-header').outerHTML = header();
+      editor.syncLanguage();
+    }
+  } else {
+    if (editorPane.isConnected) editor.reset();
+    app.innerHTML = `${workerId ? workerSidebar() : sidebar()}<main>${workerId && view.nodes.has(workerId) ? '' : header()}${browserPreview ? `<div class="preview-banner" role="status"><span>${t('浏览器预览 · 当前为示例数据，可切换会话、展开子任务查看')}</span><button data-action="settings">${t('连接真实记录 ↗')}</button></div>` : isDemo ? `<div class="preview-banner demo-banner" role="status"><span>${t('演示空间 · 示例数据，不连接真实 Agent，也不改动你的记录')}</span><button data-action="exit-demo">${t('退出演示，回到我的记录')}</button></div>` : ''}${status !== 'ready' ? `<div class="connection-banner ${status === 'error' ? 'error' : ''}" role="status">${escape(status === 'error' ? t(error) : t('正在读取本地记录…'))}<button data-action="reconnect">${t('重新连接')}</button></div>` : ''}${workerId && view.nodes.has(workerId) ? workerPage(view.nodes.get(workerId)) : personalPage === 'quota' ? quotaPage(quotaState, assistantSettings.ready) : composing ? newSessionPage() : overview ? overviewPage() : current() ? sessionPage(current()) : emptyPage()}</main>`;
+  }
   const pane = document.querySelector('.conversation-scroll'); if (pane) pane.scrollTop = assistant && returning && assistantScroll.has(page) ? assistantScroll.get(page) : scroll;
   const dock = document.querySelector('.dock-body'); if (dock) dock.scrollTop = dockScroll;
   const sidebarList = document.querySelector('.session-list'); if (sidebarList) sidebarList.scrollTop = sidebarScroll;
@@ -544,7 +567,7 @@ function sidebar() {
   if (workspaceProvider && !sourceProviders.includes(workspaceProvider)) sourceProviders.push(workspaceProvider);
   const filterMenu = openMenu === 'workspace-filter' ? `<div class="menu-pop workspace-filter-menu" role="menu" aria-label="${t('按 Agent 筛选')}"><div class="menu-label">${t('按 Agent 筛选')}</div>${menuItem('data-workspace-provider=""', icon('layers'), t('所有 Agent'), '', !workspaceProvider)}<div class="menu-divider"></div><div class="menu-scroll">${sourceProviders.map(p => menuItem(`data-workspace-provider="${escape(p)}"`, logo(p, ''), providers[p] || p, '', workspaceProvider === p)).join('')}</div></div>` : '';
   function item(s) {
-    const on = !quotaOpen && selected === s.id && !overview && !composing, asks = s.members.reduce((n, node) => n + node.requests.filter(r => r.needsUser).length, 0);
+    const on = !personalPage && selected === s.id && !overview && !composing, asks = s.members.reduce((n, node) => n + node.requests.filter(r => r.needsUser).length, 0);
     const state = asks ? `<span class="session-state is-waiting">${t('{count} 等你', { count: asks })}</span>` : !s.done ? `<span class="session-state is-running" title="${t('进行中')}"><i></i></span>` : `<time>${escape(relTime(s.updated))}</time>`;
     return `<button class="session-item ${s.done ? 'is-done' : ''} ${on ? 'active' : ''}" data-session="${escape(s.id)}" title="${escape(s.name)}" ${on ? 'aria-current="page"' : ''}><span class="session-line">${logo(s.provider)}<strong>${escape(s.name)}</strong>${state}</span></button>`;
   }
@@ -562,7 +585,9 @@ function sidebar() {
     : overview ? [t('私人助理'), t('{count} 个会话 · 实时同步', { count: view.sessions.length })] : s ? [t('本会话'), t('{count} 个 Agent · 实时同步', { count: s.members.length })] : ['AutoSwarm', t('实时同步')];
   return `<aside><button class="new-session ${composing ? 'active' : ''}" data-action="new-session" title="${t('新会话：选主 Agent、模型和工作目录')}">${icon('plus-circle')}<span class="sidebar-text">${t('新会话')}</span></button>
     <button class="assistant-link ${overview && !composing ? 'active' : ''}" data-action="overview" title="${t('私人助理')}">${brand(18)}<span class="sidebar-text"><strong>${t('私人助理')}</strong></span>${waiting ? `<span class="count-tag sidebar-text" title="${t('{count} 件等你决定', { count: waiting })}">${t('{count} 等你', { count: waiting })}</span><i class="attention-dot" aria-hidden="true"></i>` : ''}</button>
-    ${browserPreview || isDemo ? '' : `<button class="assistant-link quota-link ${quotaOpen?'active':''}" data-action="quota" title="${t('额度与用量')}">${icon('usage')}<span class="sidebar-text"><strong>${t('额度与用量')}</strong></span></button>`}
+    ${browserPreview || isDemo ? '' : [['quota','额度与用量','usage'],['subagents','子智能体配置','subagents']].map(([id,label,symbol])=>
+      `<button class="assistant-link personal-link ${personalPage===id?'active':''}" data-action="${id}" title="${t(label)}" aria-label="${t(label)}" ${personalPage===id?'aria-current="page"':''}>${icon(symbol)}<span class="sidebar-text"><strong>${t(label)}</strong></span></button>`
+    ).join('')}
     <div class="nav-label"><span>${t('工作区')}</span><button class="nav-icon" data-action="search" title="${t('查找项目或会话')}" aria-label="${t('查找项目或会话')}" aria-expanded="${searchOpen || !!search}">${icon('search')}</button><div class="menu-anchor"><button class="nav-icon" data-menu="workspace-filter" title="${t('按 Agent 筛选')}${workspaceProvider ? ' · ' + escape(providers[workspaceProvider] || workspaceProvider) : ''}" aria-label="${t('按 Agent 筛选')}" aria-haspopup="menu" aria-expanded="${openMenu === 'workspace-filter'}" aria-pressed="${!!workspaceProvider}">${icon('filter')}</button>${filterMenu}</div><button class="nav-icon" data-action="refresh-workspaces" title="${t('刷新项目')}" aria-label="${t('刷新项目')}" ${workspaceLoading || isDemo || browserPreview ? 'disabled' : ''}>${icon('reload')}</button><button class="nav-icon" data-action="new-session" title="${t('新会话')}" aria-label="${t('新会话')}">${icon('plus')}</button></div>
     ${searchOpen || search ? `<div class="search-box"><span class="search-glyph">${icon('search')}</span><input id="search" placeholder="${t('查找项目或会话')}" aria-label="${t('查找项目或会话')}" value="${escape(search)}"></div>` : ''}
     <div class="session-list">${groups.map(group).join('') || `<p class="nav-empty">${search || workspaceProvider ? t('没有匹配的项目或会话') : workspaceLoading ? t('正在读取…') : t('未找到已保存的 Agent 项目')}</p>`}${rail ? '' : workspaceControls(page)}${!isDemo && !browserPreview && (workspaceError || agentWorkspaces.warnings.length) ? `<p class="nav-empty" role="status">${escape(workspaceError || t('部分 Agent 项目无法读取，请刷新重试。'))}</p>` : ''}</div>
@@ -576,7 +601,10 @@ function headerControls() {
   return `<div class="header-right">${isDemo && !browserPreview ? `<button class="demo-badge" data-action="exit-demo" title="${t('退出演示，回到你的记录')}">${t('演示')} · ${t('退出')}</button>` : ''}${panel}<button class="icon-button theme-toggle" data-action="theme" title="${isDark() ? t('切换到浅色') : t('切换到深色')}" aria-label="${isDark() ? t('切换到浅色') : t('切换到深色')}">${icon(isDark() ? 'sun' : 'moon')}</button></div>`;
 }
 function header() {
-  if (quotaOpen) return `<div class="page-header"><div class="page-heading"><h1>${t('额度与用量')}</h1></div>${headerControls()}</div>`;
+  if (personalPage) {
+    const title = personalPage === 'subagents' ? `<h1 id="subagents-title">${t('子智能体配置')}</h1>` : `<h1>${t('额度与用量')}</h1>`;
+    return `<div class="page-header"><div class="page-heading">${title}</div>${headerControls()}</div>`;
+  }
   if (composing) return `<div class="page-header is-blank"><div class="page-heading"></div>${headerControls()}</div>`;
   if (overview) {
     const provider = view.assistant?.provider || assistantSettings.provider || 'claude-code', task = view.assistant?.latest.task || {};
@@ -996,7 +1024,7 @@ function renderSettings() {
     document.querySelector('#settings-content').innerHTML = `${appearanceSection()}<div class="settings-section"><label>${t('当前是浏览器预览')}</label><p>${t('你可以查看示例会话、Agent 层级和最终回复。浏览器无法启动本地监听进程；要连接真实记录，请打开 Windows 桌面程序。')}</p><label>${t('在文件资源管理器中双击运行')}</label><code class="home-path">${escape(executable)}</code><p>${t('进入桌面版后，在「连接与设置」中选择 AUTOSWARM_HOME 记录目录。程序自带 Python，无需另外安装。')}</p></div><div class="settings-section"><label>${t('继续查看界面')}</label><p>${t('演示内容独立于真实 Agent，不会执行任务或修改记录。')}</p><button class="secondary" data-close="settings">${t('返回预览')}</button></div>`;
     return;
   }
-  document.querySelector('#settings-content').innerHTML = `${appearanceSection()}${permissionSection()}${isDemo ? '' : dispatchEntry()}${shellSection()}${rulesSection()}<form id="assistant-settings-form" class="settings-section"><label>${t('私人助理 · Meta Agent')}</label>${assistantPicker()}<p>${t('可以随时换 Agent。每个 Agent 各有一个助理会话，换回来接着聊；换到新的 Agent 时，它会拿到之前各会话的标题和会话 ID，需要时读取它们最近的内容，不会忘掉之前说过的事。模型和思考强度来自 Agent 自己报告的列表。')}</p>${assistantConversations()}<code class="home-path">${escape(assistantSettings.workspace || t('未选择工作目录'))}</code><p>${view.assistant ? t('这个 Agent 的助理会话保留它的工作目录；还没有会话的 Agent 可以选新的目录。') : t('选择私人助理的工作目录后即可开始对话。')}</p><button type="button" class="secondary" data-action="choose-workspace" ${view.assistant || isDemo || !assistantSettings.ready ? 'disabled' : ''}>${t('选择工作目录')}</button><button type="submit" class="primary" ${isDemo || !assistantSettings.ready ? 'disabled' : ''}>${t('保存助理设置')}</button></form><div class="settings-section"><label>${t('记录目录')}</label><code class="home-path">${escape(isDemo ? t(data.home) : data.home || t('默认 AUTOSWARM_HOME'))}</code><p>${t('读取 AutoSwarm 已有的会话、审批、消息和结果。设置保存在本机，重启后会重新扫描。')}</p><button class="primary" data-action="choose-home">${t('选择记录目录')}</button><button class="secondary" data-action="reconnect">${t('重新连接')}</button></div>${eventsSection()}<div class="settings-section"><label>${t('Python 监听进程')}</label><code class="home-path">${escape(t(python))}</code><p>${t('安装包自带 Python，不用另外安装；也可以改用本机的 Python 3.10+。监听进程随窗口关闭而退出。')}</p><button class="secondary" data-action="choose-python">${t('选择 Python 解释器')}</button></div><div class="settings-section"><label>${t('演示空间')}</label><p>${isDemo ? t('正在演示：示例数据，不读取或修改真实任务。') : t('使用独立示例查看协作布局，不读取或修改真实任务。')}</p>${isDemo ? `<button class="primary" data-action="exit-demo">${t('退出演示，回到我的记录')}</button>` : `<button class="secondary" data-action="demo">${t('打开演示')}</button>`}</div>`;
+  document.querySelector('#settings-content').innerHTML = `${appearanceSection()}${permissionSection()}${shellSection()}${rulesSection()}<form id="assistant-settings-form" class="settings-section"><label>${t('私人助理 · Meta Agent')}</label>${assistantPicker()}<p>${t('可以随时换 Agent。每个 Agent 各有一个助理会话，换回来接着聊；换到新的 Agent 时，它会拿到之前各会话的标题和会话 ID，需要时读取它们最近的内容，不会忘掉之前说过的事。模型和思考强度来自 Agent 自己报告的列表。')}</p>${assistantConversations()}<code class="home-path">${escape(assistantSettings.workspace || t('未选择工作目录'))}</code><p>${view.assistant ? t('这个 Agent 的助理会话保留它的工作目录；还没有会话的 Agent 可以选新的目录。') : t('选择私人助理的工作目录后即可开始对话。')}</p><button type="button" class="secondary" data-action="choose-workspace" ${view.assistant || isDemo || !assistantSettings.ready ? 'disabled' : ''}>${t('选择工作目录')}</button><button type="submit" class="primary" ${isDemo || !assistantSettings.ready ? 'disabled' : ''}>${t('保存助理设置')}</button></form><div class="settings-section"><label>${t('记录目录')}</label><code class="home-path">${escape(isDemo ? t(data.home) : data.home || t('默认 AUTOSWARM_HOME'))}</code><p>${t('读取 AutoSwarm 已有的会话、审批、消息和结果。设置保存在本机，重启后会重新扫描。')}</p><button class="primary" data-action="choose-home">${t('选择记录目录')}</button><button class="secondary" data-action="reconnect">${t('重新连接')}</button></div>${eventsSection()}<div class="settings-section"><label>${t('Python 监听进程')}</label><code class="home-path">${escape(t(python))}</code><p>${t('安装包自带 Python，不用另外安装；也可以改用本机的 Python 3.10+。监听进程随窗口关闭而退出。')}</p><button class="secondary" data-action="choose-python">${t('选择 Python 解释器')}</button></div><div class="settings-section"><label>${t('演示空间')}</label><p>${isDemo ? t('正在演示：示例数据，不读取或修改真实任务。') : t('使用独立示例查看协作布局，不读取或修改真实任务。')}</p>${isDemo ? `<button class="primary" data-action="exit-demo">${t('退出演示，回到我的记录')}</button>` : `<button class="secondary" data-action="demo">${t('打开演示')}</button>`}</div>`;
 }
 
 function desktopOnly() {
@@ -1029,6 +1057,9 @@ document.addEventListener('click', async event => {
   if (link) { event.preventDefault(); await preview.open(link.getAttribute('href') ?? link.dataset.path, linkBase(link), { here: !!link.closest('#preview') }); return; }
   if (!button) return;
   try {
+    const leavingEditor = button.dataset.session || button.dataset.newWorkspace !== undefined ||
+      ['overview','quota','new-session','choose-home','choose-python','demo','reconnect'].includes(button.dataset.action);
+    if (personalPage === 'subagents' && leavingEditor && !editor.canLeave()) return;
     if (button.dataset.history) { await pageStream(button); return; }
     if (button.dataset.tab) { tabs.set(tabKey(), button.dataset.tab); render(); if (!assistantChat(shownPage)) document.querySelector('.conversation-scroll')?.scrollTo(0, 0); return; }
     if (button.dataset.trace) {
@@ -1116,7 +1147,7 @@ document.addEventListener('click', async event => {
     if (button.dataset.assistantSwitch) { if (!isDemo && button.getAttribute('aria-current') !== 'true') await switchAssistant(button.dataset.assistantSwitch); return; }
     if (button.dataset.workspaceToggle !== undefined) { const w = button.dataset.workspaceToggle, now = button.getAttribute('aria-expanded') === 'true'; workspaceOpen.set(w, !now); render(true); return; }
     if (button.dataset.newWorkspace !== undefined) {
-      quotaOpen = false; sessionDraft.workspace = button.dataset.newWorkspace;
+      personalPage = null; sessionDraft.workspace = button.dataset.newWorkspace;
       workerId = null; overview = false; composing = true; sessionError = ''; openMenu = null;
       wantSkill(draftValue('provider') || 'claude-code'); render(); document.querySelector('#session-input')?.focus(); return;
     }
@@ -1147,7 +1178,7 @@ document.addEventListener('click', async event => {
     if (button.dataset.focusRequest) { document.getElementById(button.dataset.focusRequest)?.scrollIntoView({behavior:'smooth',block:'center'}); return; }
     if (button.dataset.window) return desk.window(button.dataset.window);
     if (button.dataset.close) return document.getElementById(button.dataset.close).close();
-    if (button.dataset.session) { quotaOpen = false; selected = button.dataset.session; overview = false; composing = false; workerId = null; expanded.clear(); render(); document.querySelector('.conversation-scroll').scrollTop = 0; return; }
+    if (button.dataset.session) { personalPage = null; selected = button.dataset.session; overview = false; composing = false; workerId = null; expanded.clear(); render(); document.querySelector('.conversation-scroll').scrollTop = 0; return; }
     if (button.dataset.worker) { const id = button.dataset.worker; expanded.has(id) ? expanded.delete(id) : expanded.add(id); render(); return; }
     if (button.dataset.detail) { workerId = button.dataset.detail; render(); document.querySelector('.conversation-scroll').scrollTop=0; return; }
     if (button.dataset.chatWorker) { workerId=button.dataset.chatWorker; render(); document.querySelector('#chat-input')?.focus(); return; }
@@ -1164,21 +1195,22 @@ document.addEventListener('click', async event => {
       case 'assignment': { const card=document.querySelector('details.assignment-card'); if(card)card.open=true; document.querySelector('#assignment')?.scrollIntoView({block:'start',behavior:'smooth'}); break; }
       case 'worker-back': workerId = null; render(); break;
       case 'quota':
-        quotaOpen = true; workerId = null; overview = false; composing = false; openMenu = null;
+        personalPage = 'quota'; workerId = null; overview = false; composing = false; openMenu = null;
         render(); loadQuota(); break;
       case 'quota-refresh': loadQuota(); break;
-      case 'dispatch-settings': {
-        if (!assistantSettings.ready || isDemo) { showToast(t('请先连接本地记录目录')); break; }
-        const home = data.home;
-        editor.open((action,value)=>desk.dispatch(home,action,value), button.dataset.pane);
+      case 'subagents':
+        if (isDemo || browserPreview || !assistantSettings.ready) { showToast(t('请先连接本地记录目录')); break; }
+        personalPage = 'subagents'; workerId = null; overview = false; composing = false; openMenu = null;
+        render(); break;
+      case 'quota-limits':
+        if (personalPage === 'quota' && !isDemo && assistantSettings.ready) openEditor(limitsEditor);
         break;
-      }
-      case 'overview': quotaOpen = false; workerId = null; overview = true; composing = false; render(); break;
+      case 'overview': personalPage = null; workerId = null; overview = true; composing = false; render(); break;
       case 'sidebar': collapsed = !collapsed; render(); break;
       case 'theme': await chooseTheme(isDark() ? 'light' : 'dark'); break;
       case 'preview': preview.toggle(); break;
       case 'search': searchOpen = !searchOpen || !!search; render(); document.querySelector('#search')?.focus(); break;
-      case 'new-session': quotaOpen = false; workerId = null; overview = false; composing = true; sessionError = ''; openMenu = null; wantSkill(draftValue('provider') || 'claude-code'); render(); document.querySelector('#session-input')?.focus(); break;
+      case 'new-session': personalPage = null; workerId = null; overview = false; composing = true; sessionError = ''; openMenu = null; wantSkill(draftValue('provider') || 'claude-code'); render(); document.querySelector('#session-input')?.focus(); break;
       case 'session-workspace': {
         if (isDemo || !desk.sessionWorkspace) { showToast(t('演示中不能选择目录；连接本地记录后即可新建会话。')); break; }
         const chosen = await desk.sessionWorkspace();
@@ -1242,7 +1274,9 @@ setInterval(() => { if (document.visibilityState === 'visible') readWorkspaces()
 for (const modal of [settings, detail]) modal.addEventListener('click', event => { if (event.target === modal) { const box = modal.getBoundingClientRect(); if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) modal.close(); } });
 function openPending() {
   if (!pendingSession || !view.sessions.some(s => s.id === pendingSession)) return;
-  quotaOpen = false; selected = pendingSession; pendingSession = null; composing = false; overview = false; workerId = null; expanded.clear();
+  // A background start may finish after the user moved to settings.
+  if (personalPage) { pendingSession = null; return; }
+  selected = pendingSession; pendingSession = null; composing = false; overview = false; workerId = null; expanded.clear();
 }
 function receive(frame) {
   if (!frame) return;
@@ -1279,20 +1313,22 @@ function receive(frame) {
     if (!view.sessions.some(s => s.id === selected)) selected = view.sessions[0]?.id;
   } else { status = frame.event; error = frame.message || ''; }
   if (changedHome || frame.event === 'connecting') {
-    quotaOpen = false; quotaEpoch++; quotaState = {}; editor.reset();
-  } else if (quotaOpen && !priorAssistantSettings.ready && assistantSettings.ready) loadQuota();
+    personalPage = null; quotaEpoch++; quotaState = {}; editor.reset(); limitsEditor.reset();
+  } else if (personalPage === 'quota' && !priorAssistantSettings.ready && assistantSettings.ready) loadQuota();
   if (changedHome) { const pane=document.querySelector('.conversation-scroll'); if(pane)pane.scrollTop=0; }
   if (changedHome) { workspaceProvider = ''; pickerQuery = ''; sidebarExpansions = pickerExpansions = 0; }
   if (!openedOnce && frame.event === 'snapshot') {
     openedOnce = true;
-    if (frame.startQuota && !isDemo) { quotaOpen=true; overview=false; loadQuota(); }
+    if (frame.startQuota && !isDemo) { personalPage='quota'; overview=false; loadQuota(); }
   }
   render(!changedHome);
   if (changedHome || (!priorAssistantSettings.ready && assistantSettings.ready)) readWorkspaces();
   if (settings.open && (changedHome || priorAssistantSettings.workspace !== assistantSettings.workspace || priorAssistantSettings.ready !== assistantSettings.ready || priorAssistantSettings.binding?.controller_id !== assistantSettings.binding?.controller_id || priorAssistantSettings.binding?.assistant_agent_id !== assistantSettings.binding?.assistant_agent_id)) renderSettings();
 }
 function navigate(target = {}) {
-  quotaOpen = false;
+  if ((personalPage === 'subagents' && !editor.canLeave()) || !limitsEditor.canLeave()) return;
+  limitsEditor.reset();
+  personalPage = null;
   if (settings.open) settings.close();
   if (detail.open) detail.close();
   workerId = null;
@@ -1403,7 +1439,7 @@ function readNative(key, version) {
   });
 }
 function ensureStreams() {
-  if (quotaOpen) return;
+  if (personalPage) return;
   if (status !== 'ready') return;
   const nodes = overview ? [view.assistant] : workerId ? [view.nodes.get(workerId)] : current() ? [current(), ...current().members.filter(n => expanded.has(n.id) || tabOf() === 'trace')] : [];
   for (const node of nodes) {

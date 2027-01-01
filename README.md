@@ -26,7 +26,7 @@ Foreground calls follow the replacement. For background tasks, the parent’s no
 
 ## Manage dispatch in Desk
 
-Open **Settings → Auto dispatch** to change roles, candidates, quota limits and “Ask me first” rules. **Quota and usage** separates subscription balances from seven days of local token records. Open a subtask row to inspect the checkpoint and both sides of a handoff.
+Open **Subagent settings** in the sidebar to customize roles, choose models, edit “Ask me first” rules and preview assignments. The **Quota and usage** page above it shows subscription balances and seven days of local usage. Choose **Quota limits** there to adjust when automatic assignment stops.
 
 [New Desk controls and setup](desktop/README.md) · [Example role configuration](docs/examples/dispatch.json)
 

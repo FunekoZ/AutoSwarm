@@ -1,13 +1,8 @@
-import { t } from './i18n.mjs';
+import { t, language } from './i18n.mjs';
 import { icon } from './icons.mjs';
 import { escape as h, pools, tools, reason } from './personal.mjs';
 
-export function dispatchEntry() {
-  return `<button class="dispatch-entry" data-action="dispatch-settings">
-    ${icon('settings')}<span><strong>${t('自动派发')}</strong><small>${t('角色与模型、先问我、额度停派线及派发预览')}</small></span>${icon('chevron')}
-  </button>`;
-}
-const tabs = { roles:'角色与模型', ask:'先问我', limits:'额度停派线', preview:'派发预览' };
+const tabs = { roles:'角色与模型', ask:'先问我', preview:'派发预览' };
 const options = (items, chosen) => Object.entries(items).map(([key, label])=>
   `<option value="${h(key)}" ${key === chosen?'selected':''}>${h(label)}</option>`).join('');
 const candidates = role => role.models.map((row,i) => ({...row,priority:row.priority ?? (role.pick === 'spare' ? 1 : i+1)}));
@@ -48,10 +43,11 @@ function rolePane(role, draft, detail) {
       ${prefs}${models(role,settings)}`}`;
 }
 function limitsPane(settings) {
-  return `<h2>${t('额度停派线')}</h2><p>${t('任一已知周期的剩余额度低于对应百分比时停止自动派发。按量计费的账号仍需授权。')}</p>
-    ${Object.entries(settings.limits).map(([pool,values])=>`<div class="dp-limit">
+  const rows = Object.keys(pools).filter(key => Object.hasOwn(settings.limits,key));
+  return `<p>${t('任一已知周期的剩余额度低于对应百分比时停止自动派发。按量计费的账号仍需授权。')}</p>
+    ${rows.map(pool=>`<div class="dp-limit">
       <strong>${h(pools[pool] || pool)}</strong>
-      ${[['stop_5h','5 小时'],['stop_weekly','每周']].map(([k,label])=>`<label>${t(label)} (%)<input data-pool="${h(pool)}" data-limit="${k}" type="number" min="0" max="100" step="any" required value="${h(values[k])}"></label>`).join('')}
+      ${[['stop_5h','5 小时'],['stop_weekly','每周']].map(([k,label])=>`<label>${t(label)} (%)<input data-pool="${h(pool)}" data-limit="${k}" type="number" min="0" max="100" step="any" required value="${h(settings.limits[pool][k])}"></label>`).join('')}
     </div>`).join('')}`;
 }
 function previewPane(role, preview, dirty) {
@@ -63,49 +59,62 @@ function previewPane(role, preview, dirty) {
         <span>${c.selected?t('首选'):c.reason?h(reason(c.reason)):t('备选')}</span></div>`).join('')}</div>`}`;
 }
 
-// This dialog owns its draft. Live Desk snapshots can replace the sidebar and
-// settings behind it without replacing the focused input or resetting edits.
-export function createEditor(dialog, onSave) {
+// Subagent settings and quota limits share the revision check, not a draft.
+export function createEditor(root, {limitsOnly = false, onSave} = {}) {
+  let renderedLanguage;
+  function changes() {
+    const {revision, settings:{limits, roles, ask_first}, guides} = draft;
+    return limitsOnly ? {revision, settings:{limits}} : {revision, settings:{roles, ask_first}, guides};
+  }
   let pane, index, detail, draft, original, preview, busy, epoch = 0, call;
   const dirty = () => draft && JSON.stringify(draft) !== original;
-  const activeRole = () => draft.settings.roles[index];
+  const activeRole = () => limitsOnly ? null : draft.settings.roles[index];
   function controls(message='', error=false) {
-    const status = dialog.querySelector('.dp-status');
+    const status = root.querySelector('.dp-status');
     status.textContent = message || (dirty()?t('有未保存的修改'):'');
     status.classList.toggle('q-error',error);
-    dialog.querySelector('[data-edit="save"]').disabled = !!busy || !dirty();
-    dialog.querySelector('fieldset').disabled = !!busy;
+    root.querySelector('[data-edit="save"]').disabled = !!busy || !dirty();
+    root.querySelector('fieldset').disabled = !!busy;
+    root.querySelector('[data-edit="reload"]').disabled = !!busy;
+    if (limitsOnly) root.querySelector('[data-edit="close"]').disabled = busy === 'save';
   }
   function draw(message='', error=false) {
-    const headings = Object.entries(tabs).map(([key,label])=>`<button data-pane="${key}" aria-pressed="${pane===key}">${t(label)}</button>`).join('');
+    renderedLanguage = language();
+    const headings = limitsOnly ? '' : Object.entries(tabs).map(([key,label])=>`<button data-pane="${key}" aria-pressed="${pane===key}">${t(label)}</button>`).join('');
     let content = '';
     if (draft) {
       const {settings} = draft;
-      if (pane==='roles' || pane==='preview') {
+      if (limitsOnly) content = `<div class="dp-body">${limitsPane(settings)}</div>`;
+      else if (pane==='roles' || pane==='preview') {
         const menu = settings.roles.map((r,i)=>`<button data-role="${i}" aria-pressed="${index===i}">${title(r)}</button>`).join('');
         content = `<div class="dp-split"><nav>${menu}</nav><div class="dp-body">${pane==='roles'?rolePane(activeRole(),draft,detail):previewPane(activeRole(),preview,dirty())}</div></div>`;
-      } else if (pane==='limits') content = `<div class="dp-body">${limitsPane(settings)}</div>`;
-      else content = `<div class="dp-body"><h2>${t('先问我')}</h2><p>${t('这段文字会发给主智能体。原生权限与付费确认单独生效。')}</p><textarea class="dp-guide" data-field="ask_first" aria-label="${t('先问我')}">${h(settings.ask_first)}</textarea></div>`;
+      } else content = `<div class="dp-body"><h2>${t('先问我')}</h2><p>${t('这段文字会发给主智能体。原生权限与付费确认单独生效。')}</p><textarea class="dp-guide" data-field="ask_first" aria-label="${t('先问我')}">${h(settings.ask_first)}</textarea></div>`;
     }
-    dialog.innerHTML = `<div class="dialog-heading"><h2 id="dispatch-title">${t('自动派发')}</h2><button data-edit="close" class="icon-button" aria-label="${t('关闭')}">${icon('close')}</button></div>
-      <fieldset><div class="dp-tabs">${headings}</div><div class="dp-scroll">${content}</div></fieldset>
+    const titleBar = limitsOnly ? `<div class="dialog-heading"><h2 id="quota-limits-title">${t('额度停派线')}</h2><button data-edit="close" class="icon-button" aria-label="${t('关闭')}">${icon('close')}</button></div>` : '';
+    root.innerHTML = `${titleBar}
+      <fieldset>${headings ? `<div class="dp-tabs">${headings}</div>` : ''}<div class="dp-scroll">${content}</div></fieldset>
       <div class="dp-foot"><span role="status" class="dp-status"></span><button data-edit="reload" class="secondary">${t('重新读取')}</button>
         <button data-edit="save" class="primary">${t('保存修改')}</button></div>`;
     controls(message,error);
+    const menu = root.querySelector('.dp-split nav');
+    if (menu && menu.scrollWidth > menu.clientWidth) {
+      const active = menu.querySelector('[aria-pressed=true]');
+      if (active) active.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
   }
   async function run(action) {
     if (busy) return;
     const ticket = ++epoch;
-    busy = true;
+    busy = action;
     controls(action==='preview'?t('正在查询候选…'):action==='save'?t('正在保存…'):t('正在读取…'));
     try {
-      const result = await call(action, action==='preview'?activeRole().id:action==='save'?draft:undefined);
+      const result = await call(action, action==='preview'?activeRole().id:action==='save'?changes():undefined);
       if (ticket!==epoch) return;
       if (action==='preview') preview=result;
       else {
         draft=result; original=JSON.stringify(result); preview=null;
         if (action==='load') {index=0;detail=false;}
-        if (action==='save') onSave();
+        if (action==='save') onSave?.();
       }
       busy=false;
       draw(action==='save'?t('已保存，下一次派发生效'):'');
@@ -117,9 +126,14 @@ export function createEditor(dialog, onSave) {
     }
   }
   const discard = () => !dirty() || window.confirm(t('放弃尚未保存的修改？'));
-  function reset() { epoch++; draft=null; preview=null; busy=false; dialog.close(); dialog.replaceChildren(); }
-  dialog.addEventListener('cancel',e=>{e.preventDefault();if(discard())reset();});
-  dialog.addEventListener('input',e=>{
+  const canLeave = () => busy !== 'save' && discard();
+  function reset() {
+    epoch++; draft=null; preview=null; busy=false;
+    if (limitsOnly && root.open) root.close();
+    root.replaceChildren();
+  }
+  if (limitsOnly) root.addEventListener('cancel',e=>{e.preventDefault();if(canLeave())reset();});
+  root.addEventListener('input',e=>{
     const el=e.target, d=el.dataset, role=activeRole();
     if (d.field==='ask_first') draft.settings.ask_first=el.value;
     else if (d.field==='guide') draft.guides[role.id]=el.value;
@@ -145,17 +159,17 @@ export function createEditor(dialog, onSave) {
     }
     preview=null;controls();
   });
-  dialog.addEventListener('click',e=>{
+  root.addEventListener('click',e=>{
     e.stopPropagation();
     const button=e.target.closest('button');
     if (!button) return;
     const {edit,pane:next,role}=button.dataset;
-    if (edit==='close') {if(discard())reset();return;}
+    if (edit==='close') {if(canLeave())reset();return;}
     if (busy) return;
     if (edit==='reload') {if(discard())run('load');return;}
     if (!draft) return;
     if (edit!=='remove' && edit!=='reset') {
-      const invalid=dialog.querySelector(':invalid:not(fieldset)');
+      const invalid=root.querySelector(':invalid:not(fieldset)');
       if(invalid){invalid.reportValidity();return;}
     }
     const r=activeRole();
@@ -168,7 +182,18 @@ export function createEditor(dialog, onSave) {
     else if (edit==='remove' && r.models.length>1) r.models.splice(Number(button.closest('[data-index]').dataset.index),1);
     draw();
   });
-  return {reset, open(invoke,tab='roles'){
-    reset();call=invoke;index=0;pane=tab;detail=false;draw();dialog.showModal();run('load');
-  }};
+  return {
+    reset,
+    canLeave,
+    syncLanguage() {
+      if (language() !== renderedLanguage) draw();
+    },
+    open(invoke) {
+      reset();
+      call=invoke; index=0; pane='roles'; detail=false;
+      draw();
+      if (limitsOnly) root.showModal();
+      run('load');
+    }
+  };
 }

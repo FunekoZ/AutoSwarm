@@ -6,6 +6,7 @@ const { python, until } = require('./helpers.cjs');
 const desktop = path.resolve(__dirname, '..');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-personal-'));
 const home = path.join(scratch, 'records'), config = path.join(home, 'config.json');
+const readConfig = () => JSON.parse(fs.readFileSync(config,'utf8'));
 fs.mkdirSync(home);
 const roles = ['lead','planner','deputy','secretary','frontend','hard','ordinary','mechanical'].map(id=>({
   id, name:id, what:'old', fallback:'lead', models:[{tool:'lead'}]
@@ -14,7 +15,8 @@ const dispatch = {roles, tools:{codex:{enabled:false,billing:'plan'},agy:{enable
 fs.writeFileSync(config,JSON.stringify({dispatch}));
 const env = {...process.env, AUTOSWARM_DESK_MANAGE_SKILLS:'0', AUTOSWARM_DESK_LANGUAGE:'zh',
   AUTOSWARM_HOME:home, AUTOSWARM_DESK_PYTHON:python, AUTOSWARM_DESK_USER_DATA:path.join(scratch,'prefs'),
-  HOME:scratch, USERPROFILE:scratch, CODEX_HOME:path.join(scratch,'.codex'), CLAUDE_CONFIG_DIR:path.join(scratch,'.claude')};
+  HOME:scratch, USERPROFILE:scratch, CODEX_HOME:path.join(scratch,'.codex'), CLAUDE_CONFIG_DIR:path.join(scratch,'.claude'),
+  GEMINI_HOME:path.join(scratch,'.gemini')};
 delete env.ELECTRON_RUN_AS_NODE;
 let app;
 (async()=>{
@@ -25,20 +27,49 @@ let app;
     page.on('pageerror',e=>errors.push(e.message));
     page.setDefaultTimeout(12000);
     const get=s=>page.locator(s).first(), click=s=>get(s).click();
+    const quota='aside [data-action="quota"]';
+    const subagents=`${quota} + button[data-action="subagents"]`;
+    const editor='main #dispatch-editor', limits='#quota-limits';
     await until(()=>page.evaluate(async()=> (await window.desk?.initial())?.assistantSettings?.ready),'local control');
-    await click('[data-action="quota"]');
+    await page.waitForSelector(subagents);
+    assert.equal(await page.locator(subagents).count(),1);
+    assert.match(await get(subagents).textContent(),/子智能体配置/);
+    await click(quota);
     await page.waitForSelector('.q-row:not(.q-head)');
+    assert.equal(await get(quota).getAttribute('aria-current'),'page');
     assert.equal(await page.locator('.q-name').count(),4);
+    const quotaLabels = await page.locator('.q-name b').allTextContents();
+    assert.equal(quotaLabels[2], 'Antigravity · Claude');
+    assert.equal(quotaLabels[3], 'Claude Code');
     assert.equal(await page.locator('.q-usage tbody tr').count(),3);
-    await click('[data-action="dispatch-settings"][data-pane="limits"]');
-    await get('[data-pool="codex"][data-limit="stop_weekly"]').fill('4.5');
-    await click('[data-pane="roles"]');
+    const beforeLimits=readConfig();
+    await click('main [data-action="quota-limits"]');
+    await page.waitForSelector(`${limits} .dp-limit strong`);
+    assert.deepEqual(await page.locator(`${limits} .dp-limit strong`).allTextContents(),quotaLabels);
+    assert.equal(await page.locator(`${limits} [data-pane], ${limits} [data-role]`).count(),0);
+    await get(`${limits} [data-pool="codex"][data-limit="stop_weekly"]`).fill('4.5');
+    await click(`${limits} [data-edit="save"]`);
+    await until(()=>readConfig().dispatch.limits?.codex?.stop_weekly===4.5,'quota limit saved');
+    const afterLimits=readConfig();
+    const previousLimits=beforeLimits.dispatch.limits;
+    const expectedLimits={...previousLimits,codex:{...previousLimits?.codex,stop_weekly:4.5}};
+    assert.deepEqual(afterLimits,{...beforeLimits,dispatch:{...beforeLimits.dispatch,limits:expectedLimits}});
+    await click(`${limits} [data-edit="close"]`);
+    await page.waitForSelector(limits,{state:'hidden'});
+    await page.waitForSelector('.q-row:not(.q-head)');
+
+    await click(subagents);
+    await page.waitForSelector(`${editor} [data-role="3"]`);
+    assert.equal(await get(subagents).getAttribute('aria-current'),'page');
+    assert.equal(await get(editor).evaluate(el=>el.tagName==='DIALOG'),false);
+    assert.equal(await page.locator(`${editor} [data-edit="close"], ${editor} [data-limit]`).count(),0);
+    assert.deepEqual(await page.locator(`${editor} [data-pane]`).evaluateAll(nodes=>nodes.map(node=>node.dataset.pane)),['roles','ask','preview']);
     assert.equal(await page.locator('[data-role]').count(),8);
     await click('[data-role="3"]');
     await get('[data-field="what"]').fill('需要持续跟进');
     await click('[data-pref="prefer_group_dispatch"]');
     await click('[data-edit="detail"]');
-    await get('[data-field="guide"]').fill('秘书职责正文');
+    await get('[data-field="guide"]').fill('任务协调职责正文');
     await click('[data-edit="detail"]');
     await click('[data-edit="add"]');
     await page.locator('[data-key="tool"]').last().selectOption('codex');
@@ -48,11 +79,11 @@ let app;
     await get('[data-field="ask_first"]').fill('请先确认。');
     await click('[data-edit="save"]');
     await until(async()=> (await get('.dp-status').innerText()).includes('已保存'),'saved');
-    const disk=JSON.parse(fs.readFileSync(config,'utf8')).dispatch, secretary=disk.roles[3];
+    const disk=readConfig().dispatch, secretary=disk.roles[3];
     assert.equal(disk.ask_first,'请先确认。');
-    assert.equal(disk.limits.codex.stop_weekly,4.5);
+    assert.deepEqual(disk.limits,afterLimits.dispatch.limits);
     assert.equal(secretary.what,'需要持续跟进');
-    assert.equal(secretary.guide,'秘书职责正文');
+    assert.equal(secretary.guide,'任务协调职责正文');
     assert.equal(secretary.coordination.prefer_group_dispatch,true);
     assert.deepEqual(secretary.models[1],{tool:'codex',family:'astra',effort:'high',priority:2});
     await click('[data-pane="preview"]');
@@ -60,14 +91,37 @@ let app;
     await page.waitForSelector('.dp-chosen');
     assert.match(await get('.dp-result').innerText(),/已停用/);
     assert.ok(!fs.existsSync(path.join(home,'calls')) || !fs.readdirSync(path.join(home,'calls')).length);
-    await click('[data-edit="close"]');
-    await click('aside [data-action="settings"]');
-    await click('#settings [data-action="dispatch-settings"]');
+
+    await click(quota);
+    await page.waitForSelector(editor,{state:'hidden'});
+    await page.waitForSelector('.q-row:not(.q-head)');
+    const changed=readConfig();
+    changed.dispatch.roles[3].what='另一窗口更新的职责';
+    fs.writeFileSync(config+'.update',JSON.stringify(changed));
+    fs.renameSync(config+'.update',config);
+    await click(subagents);
+    await click(`${editor} [data-pane="roles"]`);
     await click('[data-role="3"]');
-    assert.equal(await get('[data-field="what"]').inputValue(),'需要持续跟进');
+    assert.equal(await get('[data-field="what"]').inputValue(),'另一窗口更新的职责');
     await click('[data-edit="detail"]');
-    assert.equal(await get('[data-field="guide"]').inputValue(),'秘书职责正文');
-    await click('[data-edit="close"]');
+    assert.equal(await get('[data-field="guide"]').inputValue(),'任务协调职责正文');
+    await get('[data-field="guide"]').fill('不应写入磁盘的草稿');
+    for (const leave of [false,true]) {
+      const confirm=page.waitForEvent('dialog').then(async dialog=>{
+        assert.equal(dialog.type(),'confirm');
+        assert.match(dialog.message(),/放弃尚未保存的修改/);
+        if(leave) await dialog.accept(); else await dialog.dismiss();
+      });
+      await Promise.all([confirm,click(quota)]);
+      if (!leave) assert.equal(await get(`${editor} [data-field="guide"]`).inputValue(),'不应写入磁盘的草稿');
+    }
+    await page.waitForSelector(editor,{state:'hidden'});
+    await page.waitForSelector('.q-row:not(.q-head)');
+    assert.deepEqual(readConfig(),changed);
+
+    await click('aside [data-action="settings"]');
+    await page.waitForSelector('#settings[open]');
+    assert.equal(await page.locator('#settings [data-action="dispatch-settings"], #settings [data-action="subagents"], #settings [data-action="quota-limits"]').count(),0);
     await click('#settings [data-action="demo"]');
     await click('aside [data-session="call_08"]');
     if(await get('.dock-heading').getAttribute('aria-expanded')==='false') await click('.dock-heading');
@@ -78,7 +132,9 @@ let app;
     assert.equal(await page.locator('.q-link').count(),1);
     await click('.q-link [data-detail="call_design"]');
     await page.waitForSelector('.worker-scroll .q-link');
-    assert.ok(await page.evaluate(async()=>window.desk.dispatch('other','load').then(()=>false,()=>true)));
+    assert.equal(await page.locator('aside [data-action="subagents"]').count(),0);
+    assert.ok(await page.evaluate(async home=>window.desk.dispatch(home,'load').then(()=>false,()=>true),home));
+    assert.deepEqual(readConfig(),changed);
     assert.deepEqual(errors,[]);
     console.log('Desk dispatch checks passed: quota, editor, role preview, saved config, checkpoint and demo isolation');
   } finally {

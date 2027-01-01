@@ -4,7 +4,7 @@ import { providers, logoFile } from './model.mjs';
 
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 export const tools = { codex: 'Codex', agy: 'Antigravity', claude: 'Claude Code' };
-export const pools = {codex: 'Codex', gemini: 'Antigravity · Gemini', get '3p'(){return 'Antigravity · '+t('第三方模型');}, claude: 'Claude Code'};
+export const pools = {codex: 'Codex', gemini: 'Antigravity · Gemini', '3p':'Antigravity · Claude', claude: 'Claude Code'};
 const causes = {
   available:'可派发', below_limit:'低于停派线', unknown_quota:'额度未知', stale:'读数过期', metered:'按量计费',
   disabled:'已停用', unconfigured:'未配置', unavailable:'工具不可用', model_disabled:'型号已停用',
@@ -25,7 +25,8 @@ function windowCell(pool, key, limit) {
   return `<div class="q-window ${tone}">
     <div><strong>${num(left)}%</strong><span>${entry.reset ? t('重置于 {time}',{time:date(entry.reset)}) : t('重置时间未知')}</span></div>
     <meter min="0" max="100" value="${left}" aria-label="${t('剩余额度')}"></meter>
-    <small>${rate == null ? t('暂无消耗速度') : t('平均消耗 {rate} 个百分点/小时',{rate:num(rate,2)})}</small>
+    <small class="q-meta"><span>${rate == null ? t('暂无消耗速度') : t('平均消耗 {rate} 个百分点/小时',{rate:num(rate,2)})}</span>
+      <span>${t('停派线 {limit}%',{limit:num(pool.limits?.[limit] ?? 1, 3)})}</span></small>
   </div>`;
 }
 
@@ -43,8 +44,7 @@ function usageTable(rows) {
 export function quotaPage({report, loading, error}, ready) {
   const controls = `<div class="q-actions">
     <span role="status">${!ready ? t('正在连接记录目录…') : loading ? t('正在查询额度与本机用量…') : report ? t('更新于 {time}',{time:date(report.checked_at)}) : ''}</span>
-    <button class="small-button" data-action="dispatch-settings" ${ready?'':'disabled'}>${icon('settings')}${t('自动派发')}</button>
-    <button class="small-button" data-action="dispatch-settings" data-pane="limits" ${ready?'':'disabled'}>${t('停派线')}</button>
+    <button class="small-button" data-action="quota-limits" aria-haspopup="dialog" ${ready?'':'disabled'}>${icon('settings')}${t('额度停派线')}</button>
     <button class="small-button" data-action="quota-refresh" ${!ready || loading?'disabled':''}>${icon('reload')}${t('刷新')}</button>
   </div>`;
   return `<div class="conversation-scroll quota-scroll"><div class="q-page">${controls}

@@ -4,20 +4,25 @@
 
 [简体中文](README.zh-CN.md) · [Back to the fork overview](../README.md)
 
-## Settings → Auto dispatch
+## Subagent settings
+
+Open **Subagent settings** directly below **Quota and usage** in the sidebar.
 
 - **Roles and models** — Choose a role and model for each subagent. Use **When to use this role** to describe which tasks it should handle and **Instructions** to explain how to do them.
 - **Ask me first** — Tell the lead which decisions need your input. Native permissions and billing approvals still apply separately.
-- **Quota limits** — Set a minimum remaining percentage for each pool’s five-hour and weekly windows.
 - **Preview** — Save your rules and pick a role to see the first choice, alternatives and reasons for skipping candidates.
 
-![General work with a Codex candidate and a same-host fallback in an example configuration](../docs/assets/personal/roles-en.png)
+![Routine tasks with a Codex candidate and a same-host fallback in an example configuration](../docs/assets/personal/roles-en.png)
 
 ## Quota and usage
 
-Open **Quota and usage** in the sidebar to compare balances, reset times and average usage rates for the current window. Antigravity’s Gemini and third-party models have separate pools. The seven-day token table uses local logs and marks partial reads. Only provider readings determine the subscription balance.
+Open **Quota and usage** in the sidebar to compare balances, reset times and average usage rates for the current window. Gemini and Claude appear on separate Antigravity rows. Claude Code has its own entry. The seven-day token table uses local logs and marks partial reads. Only provider readings determine the subscription balance.
 
 ![Example subscription balances and seven days of sample token usage](../docs/assets/personal/quota-en.png)
+
+Select **Quota limits** at the top right. For each pool, set the minimum remaining percentage for the five-hour and weekly windows. Automatic assignments stop when either reported balance falls below its limit. Saving here updates only the limits.
+
+![Five-hour and weekly thresholds for each quota pool](../docs/assets/personal/limits-en.png)
 
 ## Handoff history
 

@@ -46,6 +46,45 @@ class DispatchTests(unittest.TestCase):
     def choose(self):
         return dispatch.preview(self.config, "执行")
 
+    def test_roles_accept_old_and_new_chinese_names_without_renaming_config(self):
+        names = {
+            "lead": ("主智能体", "主智能体"),
+            "planner": ("规划者", "方案规划"),
+            "deputy": ("副手", "独立评审"),
+            "secretary": ("秘书", "任务协调"),
+            "frontend": ("前端和文字", "界面与文稿"),
+            "hard": ("难任务", "复杂问题处理"),
+            "ordinary": ("普通任务", "常规任务"),
+            "mechanical": ("机械活", "批量处理"),
+        }
+        for role_id, (old_name, new_name) in names.items():
+            for display_name in (old_name, new_name):
+                with self.subTest(role=role_id, display=display_name):
+                    self.settings["roles"] = [dict(self.role, id=role_id, name=display_name)]
+                    choice = dispatch.preview(self.config, role_id)
+                    self.assertEqual(choice["name"], display_name)
+                    self.assertEqual(dispatch.preview(self.config, old_name), choice)
+                    self.assertEqual(dispatch.preview(self.config, new_name), choice)
+                    self.assertEqual(self.settings["roles"][0]["name"], display_name)
+
+    def test_exact_role_ids_and_configured_names_take_priority_over_aliases(self):
+        deputy = dict(self.role, id="deputy", name="复核")
+        custom = dict(self.role, id="custom", name="独立评审")
+        by_id = dict(self.role, id="独立评审", name="特殊任务")
+        id_as_name = dict(self.role, id="other", name="deputy")
+        self.settings["roles"] = [deputy, custom, by_id, id_as_name]
+        self.assertEqual(dispatch.preview(self.config, "deputy")["id"], "deputy")
+        self.assertEqual(dispatch.preview(self.config, "独立评审")["id"], "独立评审")
+        self.settings["roles"].remove(by_id)
+        self.assertEqual(dispatch.preview(self.config, "独立评审")["id"], "custom")
+        self.assertEqual(dispatch.preview(self.config, "副手")["id"], "deputy")
+        self.settings["roles"].append(dict(self.role, id="duplicate", name="独立评审"))
+        with self.assertRaisesRegex(SwarmError, "unique role"):
+            dispatch.preview(self.config, "独立评审")
+        self.settings["roles"] = [custom]
+        with self.assertRaisesRegex(SwarmError, "unique role"):
+            dispatch.preview(self.config, "副手")
+
     def test_spare_ranks_external_peers_only_and_keeps_lead_slot(self):
         rows = self.choose()["candidates"]
         self.assertEqual([c["tool"] for c in rows], ["agy", "lead", "codex"])

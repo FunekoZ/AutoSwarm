@@ -101,7 +101,7 @@ class DispatchCliTests(unittest.TestCase):
         self.add_role("lead", "主智能体")
         self.add_role("custom", "Custom")
         with patch("autoswarm.dispatch_inputs.read") as read:
-            for lookup in ("deputy", "副手"):
+            for lookup in ("deputy", "副手", "独立评审"):
                 with self.subTest(lookup=lookup):
                     role = self.dispatch("roles", "--role", lookup)
                     self.assertEqual((role["id"], role["name"]), ("deputy", "副手"))
@@ -288,7 +288,10 @@ class DispatchCliTests(unittest.TestCase):
         with patch("autoswarm.dispatch_inputs.read", return_value=snapshot(53)):
             roles = self.dispatch("roles")["roles"]
             self.assertEqual([role["id"] for role in roles], ["ordinary", "secretary"])
-            call = self.run_role()
+            original = self.dispatch("preview", "--role", "ordinary")
+            self.assertEqual(self.dispatch("preview", "--role", "普通任务"), original)
+            self.assertEqual(self.dispatch("preview", "--role", "常规任务"), original)
+            call = self.run_role("常规任务")
         expected = {"model": "gpt-6.2-sol", "effort": "high"}
         self.assertEqual(call["provider"], "codex")
         self.assertEqual(call["requested_selection"], expected)

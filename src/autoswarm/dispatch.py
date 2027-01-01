@@ -13,11 +13,21 @@ from .records import Records, SwarmError, write_json
 
 TOOLS = {"codex": "codex", "agy": "antigravity", "claude": "claude-code"}
 ROLE_DIR = Path(__file__).parent / "assets" / "references" / "roles"
-BUILTIN_ROLES = {"lead", "planner", "deputy", "secretary", "frontend", "hard", "ordinary", "mechanical"}
+ROLE_ALIASES = {
+    "lead": ("主智能体",),
+    "planner": ("方案规划", "规划者"),
+    "deputy": ("独立评审", "副手"),
+    "secretary": ("任务协调", "秘书"),
+    "frontend": ("界面与文稿", "前端和文字"),
+    "hard": ("复杂问题处理", "难任务"),
+    "ordinary": ("常规任务", "普通任务"),
+    "mechanical": ("批量处理", "机械活"),
+}
+BUILTIN_ROLES = set(ROLE_ALIASES)
 ROLE_SELECTION_MARKER = "<!-- role-selection -->"
 PREFERENCES = {
-    "prefer_same_tool": "条件允许时优先让秘书与其协调的执行者使用同一工具，必要时可以跨工具协作。",
-    "prefer_group_dispatch": "有协作依赖时优先把已确定的整组分工交给秘书启动，无法成组时可分别派发。",
+    "prefer_same_tool": "条件允许时，优先让负责协调的智能体与执行者使用同一工具，必要时可以跨工具协作。",
+    "prefer_group_dispatch": "有协作依赖时，优先把已确定的整组分工交给负责协调的智能体启动，无法成组时可分别派发。",
 }
 
 
@@ -238,6 +248,8 @@ def summaries(config):
 def _find_role(settings, role_id):
     roles = settings["roles"]
     matches = [r for r in roles if r["id"] == role_id] or [r for r in roles if r.get("name") == role_id]
+    if not matches:
+        matches = [r for r in roles if role_id in ROLE_ALIASES.get(r["id"], ())]
     if len(matches) != 1:
         raise SwarmError("unknown_role", f"Specify a unique role id: {role_id}")
     return matches[0]

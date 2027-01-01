@@ -61,7 +61,25 @@ def instructions(role_id="lead", settings=None):
         if role["name"] != role["id"]:
             label += f" {role['name']}"
         lines.append(f"- {label}  {role['what']}".rstrip())
-    return guide.replace(ROLE_SELECTION_MARKER, "\n".join(lines))
+    rendered = guide.replace(ROLE_SELECTION_MARKER, "\n".join(lines))
+    if settings is None:
+        return rendered
+    lead = next((r for r in settings.get("roles", []) if r["id"] == "lead"), None)
+    policy = "当 handoff.continue_in_lead 为 true 时，亲自核对任务简报和断点，完成剩余工作并验收。不要重复派给已耗尽的额度池。"
+    if lead:
+        mode = lead.get("transfer_mode", "ask")
+        if mode == "off":
+            policy += "主智能体不转移，继续在当前会话处理。"
+        else:
+            policy += ("开始长任务、进入下一阶段或接回断额任务时，用 lead-transfer 查看当前额度、停派线和接手候选。"
+                       "若剩余额度可能不足以完成下一阶段，才考虑转移。")
+            if mode == "ask":
+                policy += "每次告知用户进度及拟接手的模型，获本次同意后才可加 --confirmed CHOICE，CHOICE 用预览的 confirmation_choice。候选变化须再确认。"
+            else:
+                policy += "在既有授权和用户指定的分工内自行决定是否交接。"
+            policy += ("交接用 lead-transfer --input FILE，简报写明当前目标、授权、进度、路径、未决事项和验收要求。"
+                       "确认启动后停止并行改动，保留原会话收件、审批和交付。无候选按原设置处理。")
+    return rendered.rstrip() + "\n\n### 额度与接续\n\n" + policy + "\n"
 
 
 def _check(condition, message):
@@ -102,6 +120,9 @@ def _validate(settings):
             if role["id"] == "lead":
                 _check(role["guide"].count(ROLE_SELECTION_MARKER) == 1,
                        "The lead guide must contain exactly one <!-- role-selection --> marker")
+        if "transfer_mode" in role:
+            _check(role["id"] == "lead" and role["transfer_mode"] in ("auto", "ask", "off"),
+                   "Only the lead can set transfer_mode to auto, ask or off")
         if "coordination" in role:
             prefs = role["coordination"]
             _check(role["id"] == "secretary" and isinstance(prefs, dict)
@@ -134,7 +155,7 @@ def import_settings(records: Records, filename):
         previous = {r["id"]: r for r in config.get("dispatch", {}).get("roles", [])}
         for role in settings["roles"]:
             prior = previous.get(role["id"], {})
-            for key in ("guide", "enabled"):
+            for key in ("guide", "enabled", "transfer_mode"):
                 if key in prior:
                     role.setdefault(key, prior[key])
             if role["id"] == "secretary" and "coordination" in prior and "coordination" not in role:
@@ -208,13 +229,24 @@ def _candidate(settings, item, priority, inputs, now):
     return row
 
 
-def _choose(settings, role, inputs, now, excluded=None):
+def _empty_pool(snapshot, key):
+    pool = snapshot.get("pools", {}).get(key, {})
+    return not pool.get("stale") and any(
+        pool.get(window) and pool[window]["left"] == 0 for window in ("five_hour", "weekly"))
+
+
+def _choose(settings, role, inputs, now, excluded=None, *, excluded_pools=()):
     rows = [_candidate(settings, item, item.get("priority", 1 if role.get("pick") == "spare" else index),
                        inputs, now) for index, item in enumerate(role["models"], 1)]
     rows.sort(key=lambda row: row["priority"])
     for row in rows:
         if excluded and row["tool"] in excluded:
             row["reason"] = excluded[row["tool"]]
+        elif row.get("pool") in excluded_pools:
+            row["reason"] = "source_pool"
+        elif excluded_pools and row.get("pool") and not row["reason"] and _empty_pool(
+                inputs.get(row["tool"], {}), row["pool"]):
+            row["reason"] = "below_limit"
     available = [row for row in rows if not row["reason"]]
     # Keep host slots fixed. Only compare external candidates of equal priority.
     external = iter(sorted((row for row in available if row["tool"] != "lead"),
@@ -225,6 +257,13 @@ def _choose(settings, role, inputs, now, excluded=None):
         decision = "lead" if ranked[0]["tool"] == "lead" else "external"
     else:
         decision = role.get("fallback", "ask")
+        # A stopped worker with only exhausted pools returns the work directly.
+        # Missing readings, paid accounts and other blockers keep the configured fallback.
+        if excluded_pools and role["id"] != "lead" and all(
+            row["reason"] == "source_pool" or (row["reason"] == "below_limit" and
+                _empty_pool(inputs.get(row["tool"], {}), row.get("pool"))) for row in rows
+        ):
+            decision = "lead"
     return {**_role_info(role),
             "decision": decision, "fallback": not ranked,
             "candidates": ranked + [row for row in rows if row["reason"]]}
@@ -272,7 +311,7 @@ def role_guide(config, role_id):
     return {**_role_info(role), "instructions": instructions(role["id"], settings)}
 
 
-def preview(config, role_id=None, *, excluded=None, exact_id=False):
+def preview(config, role_id=None, *, excluded=None, excluded_pools=(), exact_id=False):
     if role_id is None and "dispatch" not in config:
         return {"roles": [], "ask_first": ""}
     settings = _validate(config.get("dispatch"))
@@ -286,7 +325,7 @@ def preview(config, role_id=None, *, excluded=None, exact_id=False):
              if key in tools and key in TOOLS and not (excluded and key in excluded)
              and value["enabled"] and value["billing"] == "plan"]
     inputs = dispatch_inputs.read(config, ready) if ready else {}
-    return _choose(settings, role, inputs, time.time(), excluded)
+    return _choose(settings, role, inputs, time.time(), excluded, excluded_pools=excluded_pools)
 
 
 def check_named(config, task, *, allow_metered=False, allow_unknown=False):

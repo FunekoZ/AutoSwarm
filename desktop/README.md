@@ -18,6 +18,20 @@ Uncheck a role to pause assignments without losing its models or instructions. T
 
 ![The UI and writing role uses Gemini first, with the lead’s host as a fallback](../docs/assets/personal/roles-en.png)
 
+## Lead transfer
+
+Select the lead under **Roles and models**. Choose what happens when the lead approaches a quota limit.
+
+- **Let the lead decide** uses the remaining five-hour and weekly quotas, your limits and the work ahead.
+- **Ask me every time** requires the lead to explain progress and name the proposed replacement before you approve. This is the default for existing configurations.
+- **Never transfer** keeps the lead in its session. Workers can still hand off when they run out of quota.
+
+![Example lead transfer setting and candidate models](../docs/assets/personal/lead-transfer-en.png)
+
+The lead keeps its existing candidate order and fallback. Include a model on another quota pool. A transfer skips pools that have already handed off this task. A new session receives a brief with the remaining work. The original session stays available for results and approvals.
+
+The lead runs `autoswarm lead-transfer` to preview quota and candidates before long tasks, between phases or when taking over from a worker. To transfer, it passes a brief covering goals, progress and constraints with `autoswarm lead-transfer --input BRIEF.md`. In **Ask me every time** mode, add `--confirmed CHOICE` only after the user approves that transfer. Use the preview’s `confirmation_choice` and ask again if the selection changes.
+
 ## Quota and usage
 
 Open **Quota and usage** in the sidebar to compare balances, reset times and average usage rates for the current window. Gemini and Claude appear on separate Antigravity rows. Claude Code has its own entry. The seven-day token table uses local logs and marks partial reads. Only provider readings determine the subscription balance.

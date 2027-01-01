@@ -946,5 +946,10 @@
   "已恢复默认，保存后生效。": "Defaults restored. Save to apply.",
   "新角色": "New role",
   "删除角色「{name}」及其模型配置？保存后生效。": "Delete “{name}” and its models? Changes take effect when you save.",
+  "接近额度停派线时": "When the lead nears a quota limit",
+  "自行决定": "Let the lead decide",
+  "每次问我": "Ask me every time",
+  "不转移": "Never transfer",
+  "主智能体可把剩余任务和进度交给下方的候选模型，在新会话中继续。原会话保留。": "A model from the list below can pick up the remaining work in a new session. The original conversation stays available.",
   "额度与用量": "Quota and usage"
 }

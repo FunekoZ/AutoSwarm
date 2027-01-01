@@ -96,15 +96,40 @@ class Checkpoint:
         return {"steps": list(self.steps.values()), "plan": self.plan}
 
 
-def _brief(task, result):
-    progress = dict(result["checkpoint"])
-    if result.get("content") and result["content"] != result.get("error"):
-        progress["last_update"] = result["content"][-1200:]
+def _history(records, task, result):
+    """Rebuild the task once from paired links, never from nested handoff prompts."""
+    chain = [(task, result)]
+    seen = {task["call_id"]}
+    while origin := task.get("handoff_from"):
+        if origin in seen:
+            raise SwarmError("invalid_handoff", "The checkpoint history contains a cycle")
+        seen.add(origin)
+        folder, prior = records.require(origin)
+        link = read_json(folder / "handoff.json") or {}
+        stopped = read_json(folder / "result.json") or {}
+        if (link.get("call_id") != task["call_id"] or stopped.get("outcome") != "failed"
+                or stopped.get("error_code") != "quota_exhausted" or "checkpoint" not in stopped
+                or any(stopped.get(key) != prior[key] for key in ("call_id", "agent_id", "provider", "controller_id"))
+                or any(prior.get(key) != task.get(key) for key in ("workspace", "role", "controller_id"))
+                or (folder / "cancel.json").exists()):
+            raise SwarmError("invalid_handoff", "Check the assignment and its checkpoint history before continuing")
+        chain.append((prior, stopped))
+        task = prior
+    return list(reversed(chain))
+
+
+def _brief(chain):
+    checkpoints = []
+    for task, result in chain:
+        progress = dict(result["checkpoint"], provider=task["provider"])
+        if result.get("content") and result["content"] != result.get("error"):
+            progress["last_update"] = result["content"][-1200:]
+        checkpoints.append(progress)
     return (
         "Continue this assignment in the same workspace after a quota stop. Check existing files first. "
         "Treat the recent checkpoint entries as partial evidence. Verify them before acting. Finish only the remaining "
         "work and verify the result. Do not repeat completed actions. Check uncertain side effects with the parent first.\n\n"
-        "Assignment:\n" + task["prompt"] + "\n\nCheckpoint:\n" + json.dumps(progress, ensure_ascii=False)
+        "Assignment:\n" + chain[0][0]["prompt"] + "\n\nCheckpoint:\n" + json.dumps(checkpoints, ensure_ascii=False)
     )
 
 
@@ -157,6 +182,9 @@ def _access(task, target):
                  "--permission-prompt-tool", "--model", "--effort"}
     unsupported = SwarmError("unsupported_permission", "Review the native restrictions and use run with equivalent permissions")
     for i, arg in enumerate(argv):
+        if (task.get("provider") == "claude-code" and task.get("native_session_id")
+                and arg == "--resume=" + task["native_session_id"]):
+            continue  # A resumed lead starts its replacement in a fresh session.
         if arg == "--permission-mode=plan" or (arg == "--permission-mode" and argv[i + 1:i + 2] == ["plan"]):
             restricted = True
         elif arg.startswith("-") and arg.partition("=")[0] not in transport:
@@ -184,12 +212,24 @@ def _failed_before_prompt(records, previous, call_id):
             and messages.agent(records, previous["agent_id"]).get("call_id") == previous["call_id"])
 
 
-def _replacement(config, task):
-    """Rank the original role again. Both supported sources have one pool each."""
+def _spent_pools(chain):
+    from . import dispatch
+    spent = set()
+    for task, _ in chain:
+        tool = next((name for name, provider in dispatch.TOOLS.items() if provider == task["provider"]), None)
+        model = task.get("native_options", {}).get("model") or task.get("model")
+        if not tool or (tool == "agy" and not model):
+            raise SwarmError("unknown_pool", "Cannot identify a stopped worker's quota pool")
+        spent.add(dispatch._pool(tool, model))
+    return spent
+
+
+def _replacement(config, task, spent):
+    """Rank the same role without returning to any pool exhausted by this assignment."""
     from . import dispatch
     excluded = {}
     for tool, provider in dispatch.TOOLS.items():
-        if provider == task["provider"]:
+        if tool in spent or (tool == "agy" and {"gemini", "3p"} <= spent):
             excluded[tool] = "source_pool"
             continue
         try:
@@ -197,15 +237,12 @@ def _replacement(config, task):
         except SwarmError as error:
             excluded[tool] = error.code
     host = (task.get("parent") or {}).get("host")
-    if host == task["provider"] or (host == "claude" and task["provider"] == "claude-code"):
+    if host in ("codex", "claude", "claude-code") and host.removesuffix("-code") in spent:
         excluded["lead"] = "source_pool"
-    # Always use the saved ID. A renamed role must not turn into an unrelated
-    # role whose display name happens to match the old ID.
-    choice = dispatch.preview(config, task["role"], excluded=excluded, exact_id=True)
+    choice = dispatch.preview(config, task["role"], excluded=excluded, excluded_pools=spent, exact_id=True)
     if choice["decision"] == "lead":
         choice["instructions"] = dispatch.instructions(task["role"], config["dispatch"])
-        if excluded.get("lead") == "source_pool":
-            choice["review_required"] = "The host shares the exhausted pool. Review the checkpoint before continuing."
+        choice["continue_in_lead"] = choice["fallback"]
     return choice
 
 
@@ -219,8 +256,8 @@ def handoff(records, call_id, *, controller=None, agent=None, model=None, effort
         raise SwarmError("not_owner", "Only the assigning parent can hand off this call")
     if not agent and (model or effort or allow_metered or allow_unknown):
         raise SwarmError("invalid_input", "Select a replacement with --agent before specifying a model or effort")
-    if automatic and (agent or not task.get("auto_handoff") or task.get("handoff_from") or not task.get("role")):
-        raise SwarmError("invalid_selection", "Automatic handoff requires an initial role assignment")
+    if automatic and (agent or not task.get("auto_handoff") or not task.get("role") or task["role"] == "lead"):
+        raise SwarmError("invalid_selection", "Automatic handoff requires an opted-in worker role")
     source = task["agent_id"]
     lock = messages.agent_path(records, source) / "dispatch.lock"
 
@@ -238,14 +275,19 @@ def handoff(records, call_id, *, controller=None, agent=None, model=None, effort
             raise SwarmError("not_quota_exhausted", "Inspect the original call. No confirmed quota stop is available.")
         if messages.agent(records, source).get("call_id") != call_id:
             raise SwarmError("stale_call", "This agent has already continued. Inspect the latest call.")
-        review = _review_required(records, directory, task, result, previous)
-        if review:
-            if agent:
-                raise review
-            return {"call_id": call_id, "workspace": task["workspace"], "checkpoint": result["checkpoint"],
-                    "started": False, "review_required": str(review)}
-        brief = _brief(task, result)
-        return {"call_id": call_id, "workspace": task["workspace"], "brief": brief, "started": False}
+        chain = _history(records, task, result)
+        for entry, stopped in chain:
+            review = _review_required(records, records.call(entry["call_id"]), entry, stopped,
+                                      previous if entry is task else None)
+            if review:
+                if agent:
+                    raise review
+                return {"call_id": call_id, "workspace": task["workspace"], "checkpoint": result["checkpoint"],
+                        "started": False, "review_required": str(review)}
+        checked = {"call_id": call_id, "workspace": task["workspace"], "brief": _brief(chain), "started": False}
+        if automatic:
+            checked["exhausted_pools"] = sorted(_spent_pools(chain))
+        return checked
 
     # Probes can take seconds. Check ownership and eligibility first, then recheck
     # the source under its lock before reserving the only replacement.
@@ -256,13 +298,14 @@ def handoff(records, call_id, *, controller=None, agent=None, model=None, effort
                 return checked
             _check_children(records, source)
         config = records.config()
-        choice = _replacement(config, task)
+        spent = set(checked["exhausted_pools"])
+        choice = _replacement(config, task, spent)
     with platform.bookkeeping_lease(lock):
         checked = check()
         if "brief" not in checked or (not automatic and not agent):
             return checked
         if automatic:
-            if config != records.config():
+            if config != records.config() or spent != set(checked["exhausted_pools"]):
                 raise SwarmError("dispatch_changed", "Dispatch settings changed during handoff. Check the current assignment.")
             if choice["decision"] != "external":
                 return {**checked, **choice}
@@ -273,7 +316,7 @@ def handoff(records, call_id, *, controller=None, agent=None, model=None, effort
         _check_children(records, source)
         info = engine.start_call(records, agent, checked["brief"], task["workspace"], controller=owner, parent=task.get("parent"),
                                  model=model, effort=effort, return_mode="wait", handoff_from=call_id,
-                                 role=task["role"] if automatic else None, run_config=config,
+                                 role=task["role"] if automatic else None, run_config=config, auto_handoff=automatic,
                                  allow_metered=allow_metered, allow_unknown=allow_unknown,
                                  delegate_approvals=approvals.delegated(records, task), **_access(task, canonical(agent)))
     try:
@@ -284,24 +327,30 @@ def handoff(records, call_id, *, controller=None, agent=None, model=None, effort
 
 
 def collect(records, call_ids, *, controller=None, any_result=False, unseen=False):
-    """Follow one replacement for a single wait, or report its ID alongside other events."""
-    events = engine.wait(records, call_ids, controller=controller, any_result=any_result, unseen=unseen)
-    for index, event in enumerate(events):
-        if not (event.get("auto_handoff") and event.get("error_code") == "quota_exhausted"
-                and event.get("outcome") == "failed" and event.get("call_id") in call_ids):
-            continue
-        try:
-            info = handoff(records, event["call_id"], controller=controller, automatic=True)
-        except (SwarmError, OSError, ValueError) as error:
-            info = {"started": False, "error_code": getattr(error, "code", "handoff_failed"),
-                    "review_required": str(error)}
-        if info.get("started") is False:
-            events[index] = {**event, "handoff": info}
-        elif len(call_ids) == len(events) == 1 and not any_result and not info.get("mail_warning"):
-            # Never chain automatic attempts if the replacement also stops.
-            return engine.wait(records, [info["call_id"]], controller=info["controller_id"], unseen=unseen)
+    """Follow single-task replacements and preserve unrelated events in batch waits."""
+    followed = set()
+    while True:
+        events = engine.wait(records, call_ids, controller=controller, any_result=any_result, unseen=unseen)
+        for index, event in enumerate(events):
+            if not (event.get("auto_handoff") and event.get("error_code") == "quota_exhausted"
+                    and event.get("outcome") == "failed" and event.get("call_id") in call_ids):
+                continue
+            try:
+                info = handoff(records, event["call_id"], controller=controller, automatic=True)
+                if info.get("call_id") in followed:
+                    raise SwarmError("invalid_handoff", "Check the repeated handoff link")
+            except (SwarmError, OSError, ValueError) as error:
+                info = {"started": False, "error_code": getattr(error, "code", "handoff_failed"),
+                        "review_required": str(error)}
+            if info.get("started") is False:
+                events[index] = {**event, "handoff": info}
+            elif len(call_ids) == len(events) == 1 and not any_result and not info.get("mail_warning"):
+                followed.add(event["call_id"])
+                call_ids, controller = [info["call_id"]], info["controller_id"]
+                break
+            else:
+                events[index] = {"kind": "handoff_started", **{k: info[k] for k in (
+                    "call_id", "agent_id", "controller_id", "provider", "role", "handoff_from",
+                    "already_started", "mail_warning") if k in info}}
         else:
-            events[index] = {"kind": "handoff_started", **{k: info[k] for k in (
-                "call_id", "agent_id", "controller_id", "provider", "role", "handoff_from",
-                "already_started", "mail_warning") if k in info}}
-    return events
+            return events

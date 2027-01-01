@@ -54,7 +54,8 @@ def _same_account(records: Records, controller: str | None) -> None:
 
 def start_call(records: Records, provider: str, prompt: str, workspace: str | Path, *, parent: dict | None = None, native_session_id: str | None = None, model: str | None = None, effort: str | None = None, provider_args: list[str] | None = None, previous_call: str | None = None, return_mode: str = "native", delegate_approvals: bool | None = None, controller: str | None = None, name: str | None = None, peers: list[str] | None = None, rules: str | None = None, agent_id: str | None = None, message_only: bool = False, skill: dict | None = None, permission: str | None = None, permissions: dict | None = None, attachments: list[dict] | None = None, handoff_from: str | None = None, _dispatch_locked: bool = False,
                role: str | None = None, run_config: dict | None = None, allow_metered: bool = False,
-               allow_unknown: bool = False, auto_handoff: bool = False) -> dict:
+               allow_unknown: bool = False, auto_handoff: bool = False,
+               lead_transfer_from: tuple[str, ...] = ()) -> dict:
     provider = canonical(provider)
     directory_path = Path(workspace).expanduser().resolve()
     if not directory_path.is_dir():
@@ -67,6 +68,8 @@ def start_call(records: Records, provider: str, prompt: str, workspace: str | Pa
     task["message_only"] = message_only
     if handoff_from:
         task["handoff_from"] = handoff_from
+    if lead_transfer_from:
+        task["lead_transfer_from"] = list(lead_transfer_from)
     if skill:
         task["skill"] = skill  # {"name", "path"}: mentioned natively in the first turn only
     value = messages.prepare(records, task, controller=controller, name=name, peers=peers, rules=rules, agent_id=agent_id)
@@ -89,9 +92,9 @@ def start_call(records: Records, provider: str, prompt: str, workspace: str | Pa
     task["command"] = invocation(task, records.config() if run_config is None else run_config)
     if role is not None:
         task["role"] = role
-        # Only an initial CLI role assignment can trigger an automatic replacement.
-        # Do not infer this permission from a Desk label, resume or handoff.
-        if auto_handoff and not (previous_call or handoff_from) and role != "lead" and return_mode == "wait":
+        # Automatic replacements carry explicit consent. Manual replacements,
+        # resumed sessions and a lead never acquire it from the role label.
+        if auto_handoff and not previous_call and role != "lead" and return_mode == "wait":
             task["auto_handoff"] = True
     elif run_config is not None and "dispatch" in run_config:
         from .dispatch import check_named

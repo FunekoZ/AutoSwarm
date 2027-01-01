@@ -11,7 +11,7 @@ from pathlib import Path
 from .. import dispatch, platform
 from ..records import Records, SwarmError, write_json
 
-ROLE_FIELDS = ("id", "name", "what", "pick", "fallback", "coordination", "enabled")
+ROLE_FIELDS = ("id", "name", "what", "pick", "fallback", "coordination", "enabled", "transfer_mode")
 MODEL_FIELDS = ("tool", "model", "family", "effort", "priority")
 TOOL_FIELDS = ("name", "enabled", "billing", "models_off")
 LIMIT_FIELDS = ("stop_5h", "stop_weekly")
@@ -36,6 +36,8 @@ def _defaults(tools):
     for role in roles:
         role["enabled"] = True
         role.setdefault("pick", "order")
+        if role["id"] == "lead":
+            role["transfer_mode"] = "ask"
         role["models"] = [row for row in role["models"] if row["tool"] == "lead" or row["tool"] in tools] or [
             {"tool": "lead", "priority": 1},
         ]
@@ -127,6 +129,10 @@ def _edit_roles(roles, submitted):
         if enabled != role.get("enabled", True):
             role["enabled"] = enabled
         role.update(_fields(update, ("what", "pick", "fallback", "coordination")))
+        if role_id == "lead" and update.get("transfer_mode") == "ask":
+            role.pop("transfer_mode", None)
+        elif "transfer_mode" in update:
+            role["transfer_mode"] = update["transfer_mode"]
         if "models" in update:
             role["models"] = _merge_models(role.get("models", []), update["models"])
         edited.append(role)

@@ -1,7 +1,9 @@
 """Exercise role handoff through the CLI and detached offline providers."""
 from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
@@ -20,6 +22,8 @@ else:
 FIXTURE = Path(__file__).parent.resolve() / "fixtures/provider.py"
 REQUEST = "fixture:quota-after-write"
 REPLACEMENT = {"model": "fixture-opus", "effort": "xhigh"}
+GEMINI = "gemini-4-neon-xhigh"
+THIRD_PARTY = "claude-opus-5-high"
 
 
 def snapshot(claude_left=60):
@@ -79,6 +83,27 @@ class RoleHandoffTests(unittest.TestCase):
     def owned(self, source, command, *args):
         return self.dispatch("--controller", source["controller_id"], command, source["call_id"], *args)
 
+    def configure_chain(self, *agy_models, read_only=False):
+        # Each CLI reports a healthy quota snapshot even after its native session stops.
+        if not read_only:
+            self.config["providers"]["codex"].pop("args")
+        for provider in ("codex", "claude-code"):
+            self.config["providers"][provider]["command"].append("quota-on-handoff")
+        if agy_models:
+            self.config["providers"]["antigravity"] = {
+                "command": [sys.executable, str(FIXTURE), "antigravity", "quota-on-handoff"]}
+            settings = self.config["dispatch"]
+            settings["tools"]["agy"] = {"enabled": True, "billing": "plan"}
+            settings["roles"][0]["models"].extend({"tool": "agy", "model": model} for model in agy_models)
+            pool = self.read.return_value["codex"]["pools"]["codex"]
+            self.read.return_value["agy"] = {"models": list(agy_models), "pools": {"gemini": pool, "3p": pool}}
+        write_json(self.config_path, self.config)
+
+    def assert_chain_brief(self, brief):
+        for text in (REQUEST, "Assignment:", "progress.txt", "claude.txt"):
+            self.assertEqual(brief.count(text), 1, brief)
+        self.assertNotIn("PRIVATE_", brief)
+
     def assert_takeover(self, receipt):
         self.assertEqual(receipt["outcome"], "completed", receipt)
         original, replacement = receipt["handoff_from"], receipt["call_id"]
@@ -105,6 +130,115 @@ class RoleHandoffTests(unittest.TestCase):
 
     def test_foreground_role_run_returns_the_replacements_result(self):
         self.assert_takeover(self.run_role())
+
+    def test_foreground_continues_after_two_quota_stops(self):
+        self.configure_chain(GEMINI)
+        # The CLI subprocess uses the real quota readers, bypassing the in-process mock.
+        write_json(self.root / "workbench-quota.json", {"rate_limits": {
+            "five_hour": {"used_percentage": 40, "resets_at": int(time.time()) + 3600}}})
+        response = subprocess.run(
+            [sys.executable, "-m", "autoswarm", "--home", str(self.records.home), "run", "--role", "ordinary",
+             "--no-parent", "--cwd", str(self.root), "--delegate-approvals", "off", REQUEST],
+            env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.root)}, capture_output=True, encoding="utf-8", timeout=35)
+        self.assertEqual(response.returncode, 0, response.stdout + response.stderr)
+        final = json.loads(response.stdout)["data"]
+        self.assertEqual(final["outcome"], "completed", final)
+        self.assertEqual(final["provider"], "antigravity")
+        last = self.records.require(final["call_id"])[1]
+        self.assertEqual(last["model"], GEMINI)
+        self.assertEqual(last["role"], "ordinary")
+        self.assertFalse(last["delegate_approvals"])
+        self.assert_chain_brief(last["prompt"])
+        middle = self.dispatch("inspect", final["handoff_from"])
+        self.assertEqual(middle["provider"], "claude-code")
+        self.assertEqual(middle["result"]["error_code"], "quota_exhausted")
+        self.assertEqual(middle["handoff_to"], final["call_id"])
+        self.assertEqual((self.root / "progress.txt").read_text(encoding="utf-8"), "first step\nchecked\n")
+        self.assertEqual(len(list(self.records.calls())), 3)
+
+    def test_exhausted_chain_returns_to_lead_without_reusing_an_earlier_pool(self):
+        self.configure_chain()
+        source = self.run_role("--background")
+        stopped, = self.owned(source, "wait")
+        self.assertEqual(stopped["provider"], "claude-code")
+        self.assertEqual(stopped["error_code"], "quota_exhausted")
+        handoff = stopped["handoff"]
+        self.assertEqual(handoff["decision"], "lead")
+        self.assertTrue(handoff["continue_in_lead"])
+        self.assertEqual(set(handoff["exhausted_pools"]), {"codex", "claude"})
+        self.assertFalse(handoff["started"])
+        self.assertIn("## ordinary ", handoff["instructions"])
+        self.assert_chain_brief(handoff["brief"])
+        self.assertEqual(self.owned(source, "wait"), [stopped])
+        self.assertEqual(len(list(self.records.calls())), 2)
+
+    def test_wait_any_steps_through_separate_antigravity_pools(self):
+        self.configure_chain(THIRD_PARTY, GEMINI)
+        source = current = self.run_role("--background")
+        for count, model in enumerate((REPLACEMENT["model"], THIRD_PARTY, GEMINI), 1):
+            stopped, = self.owned(current, "wait", "--peek")
+            self.assertEqual(stopped.get("error_code"), "quota_exhausted", stopped)
+            self.assertEqual(len(list(self.records.calls())), count)
+            started, = self.owned(current, "wait", "--any")
+            self.assertEqual(started.get("kind"), "handoff_started", started)
+            self.assertEqual(started["handoff_from"], current["call_id"])
+            task = self.records.require(started["call_id"])[1]
+            self.assertEqual(task["model"], model)
+            current = started
+        self.assert_chain_brief(task["prompt"])
+        self.assertIn("third-party.txt", task["prompt"])
+        result, = self.owned(current, "wait")
+        self.assertEqual(result["outcome"], "completed", result)
+        self.assertEqual(self.owned(source, "wait"), [result])
+        self.assertEqual(len(list(self.records.calls())), 4)
+
+    def test_concurrent_waits_on_different_hops_share_the_final_worker(self):
+        self.configure_chain(GEMINI)
+        source = self.run_role("--background")
+        middle, = self.owned(source, "wait", "--any")
+        with ThreadPoolExecutor(2) as pool:
+            first, second = pool.map(lambda call: self.owned(call, "wait"), (source, middle))
+        self.assertEqual(first, second)
+        result, = first
+        self.assertEqual(result["outcome"], "completed", result)
+        self.assertEqual(result["handoff_from"], middle["call_id"])
+        self.assertEqual(len(list(self.records.calls())), 3)
+
+    def test_correction_to_original_worker_blocks_the_next_handoff(self):
+        self.configure_chain(GEMINI)
+        source = self.run_role("--background")
+        middle, = self.owned(source, "wait", "--any")
+        self.owned(middle, "wait", "--peek")
+
+        def amend(config, tools):
+            self.assertEqual(tools, ["agy"])
+            self.owned(source, "send", "Stop work on the original request.")
+            return self.read.return_value
+
+        self.read.side_effect = amend
+        stopped, = self.owned(middle, "wait")
+        self.assertIn("review_required", stopped["handoff"])
+        self.assertNotIn("brief", stopped["handoff"])
+        self.assertEqual(len(list(self.records.calls())), 2)
+
+    def test_second_handoff_rechecks_role_and_preserves_read_only_restriction(self):
+        self.configure_chain(GEMINI, read_only=True)
+        source = self.run_role("--background")
+        middle, = self.owned(source, "wait", "--any")
+        role = self.config["dispatch"]["roles"][0]
+        role["enabled"] = False
+        write_json(self.config_path, self.config)
+        paused, = self.owned(middle, "wait")
+        self.assertEqual(paused["handoff"]["error_code"], "role_disabled")
+        self.assertFalse(paused["handoff"]["started"])
+        role["enabled"] = True
+        write_json(self.config_path, self.config)
+        stopped, = self.owned(middle, "wait")
+        self.assertEqual(stopped["provider"], "claude-code")
+        self.assertEqual(stopped["handoff"]["decision"], "ask")
+        self.assertFalse(stopped["handoff"]["started"])
+        self.assertIn("unsupported_permission", [c["reason"] for c in stopped["handoff"]["candidates"]])
+        self.assertEqual(len(list(self.records.calls())), 2)
 
     @unittest.skipUnless(os.name == "nt", "Windows npm command shims")
     def test_windows_shim_and_exit_after_quota_signal(self):
@@ -231,15 +365,26 @@ class RoleHandoffTests(unittest.TestCase):
     def test_quota_and_metered_policy_block_automatic_and_named_handoff(self):
         source = self.run_role("--background")
         self.owned(source, "wait", "--peek")
-        for billing, left, code in (("plan", 0, "below_limit"), ("metered", 60, "metered")):
-            with self.subTest(billing=billing):
+        self.config["dispatch"]["limits"] = {"claude": {"stop_5h": 5}}
+        for billing, left, stale, code, decision in (
+            ("plan", 0, False, "below_limit", "lead"),
+            ("plan", 0, True, "below_limit", "ask"),
+            ("plan", 3, False, "below_limit", "ask"),
+            ("plan", None, False, "unknown_quota", "ask"),
+            ("metered", 60, False, "metered", "ask"),
+        ):
+            with self.subTest(billing=billing, left=left, stale=stale):
                 self.config["dispatch"]["tools"]["claude"]["billing"] = billing
                 write_json(self.config_path, self.config)
                 self.read.return_value = snapshot(left)
+                if left is None:
+                    self.read.return_value["claude"]["pools"] = {}
+                elif stale:
+                    self.read.return_value["claude"]["pools"]["claude"]["stale"] = True
                 stopped, = self.owned(source, "wait")
                 self.assertEqual(stopped["call_id"], source["call_id"])
                 self.assertEqual(stopped["error_code"], "quota_exhausted")
-                self.assertEqual(stopped["handoff"]["decision"], "ask")
+                self.assertEqual(stopped["handoff"]["decision"], decision)
                 with self.assertRaises(SwarmError) as rejected:
                     self.owned(source, "handoff", "--agent", "claude-code", "--model", REPLACEMENT["model"])
                 self.assertEqual(rejected.exception.code, code)

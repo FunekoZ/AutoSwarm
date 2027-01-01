@@ -1375,6 +1375,10 @@ button.meta-chip:hover { background: var(--fill-strong); color: var(--text); }
 .dp-label { display:block; margin:16px 0 20px; font-size:13px; font-weight:500; }
 .dp-body textarea { display:block; margin-top:7px; padding:12px; resize:vertical; }
 .dp-body .dp-guide { min-height: 240px; height:min(42vh,385px); margin:12px 0; line-height:1.7; }
+.dp-transfer { margin:0 0 20px; }
+.dp-transfer label { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; font-size:13px; font-weight:500; }
+.dp-body .dp-transfer select { width:auto; }
+.dp-transfer p { margin-bottom:0; }
 .dp-prefs { display:flex; gap:18px; flex-wrap:wrap; margin: 0 0 20px; font-size:13px; }
 .dp-prefs input { accent-color:var(--accent); margin-right:7px; vertical-align:middle; }
 .dp-model { display:grid; grid-template-columns: 20px 68px minmax(110px,1.1fr) 92px minmax(120px,1.4fr) 94px 28px; align-items:end; gap:8px; margin: 10px 0; }

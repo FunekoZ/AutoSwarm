@@ -70,7 +70,24 @@ let app;
     assert.equal(await page.locator(`${editor} [data-edit="close"], ${editor} [data-limit]`).count(),0);
     assert.deepEqual(await page.locator(`${editor} [data-pane]`).evaluateAll(nodes=>nodes.map(node=>node.dataset.pane)),['roles','ask','preview']);
     assert.equal(await page.locator('[data-role]').count(),8);
+    const transfer = get('[data-field="transfer_mode"]');
+    assert.equal(await transfer.inputValue(),'ask');
+    assert.deepEqual(await transfer.locator('option').allTextContents(), ['自行决定','每次问我','不转移']);
+    for (const mode of ['off','auto']) {
+      await transfer.selectOption(mode);
+      await click('[data-edit="save"]');
+      await until(async()=> (await get('.dp-status').innerText()).includes('已保存'),'saved lead mode');
+      assert.deepEqual(readConfig().dispatch.roles[0],{...afterLimits.dispatch.roles[0],transfer_mode:mode});
+      await click('[data-edit="reload"]');
+      await page.waitForSelector('[data-edit="reload"]:enabled');
+      assert.equal(await transfer.inputValue(),mode);
+    }
+    await transfer.selectOption('ask');
+    await click('[data-edit="save"]');
+    await until(async()=> (await get('.dp-status').innerText()).includes('已保存'),'restored lead mode');
+    assert.deepEqual(readConfig(),afterLimits);
     await click('[data-role="3"]');
+    assert.equal(await page.locator('[data-field="transfer_mode"]').count(),0);
     const name = get('[data-field="name"]');
     await name.fill('PLANNER');
     assert.equal(await name.evaluate(el=>el.checkValidity()),false, 'duplicate role name');

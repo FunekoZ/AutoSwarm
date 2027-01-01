@@ -48,6 +48,12 @@ function rolePane(role, draft, detail) {
   const {settings, guides} = draft;
   const prefs = role.id==='secretary' ? `<div class="dp-prefs">${[['prefer_same_tool','优先与执行者同端'],['prefer_group_dispatch','优先整组派发']].map(([key,name])=>
     `<label><input type="checkbox" data-pref="${key}" ${role.coordination?.[key]?'checked':''}>${t(name)}</label>`).join('')}</div>` : '';
+  const transfer = role.id==='lead' ? `<div class="dp-transfer">
+    <label>${t('接近额度停派线时')}<select data-field="transfer_mode">${options({
+      auto:t('自行决定'), ask:t('每次问我'), off:t('不转移')
+    },role.transfer_mode || 'ask')}</select></label>
+    <p>${t('主智能体可把剩余任务和进度交给下方的候选模型，在新会话中继续。原会话保留。')}</p>
+  </div>` : '';
   const guide = guides[role.id];
   const builtin = Object.hasOwn(draft.defaults.guides, role.id);
   const fixed = role.id==='lead' || settings.roles.length===1;
@@ -61,7 +67,7 @@ function rolePane(role, draft, detail) {
       <textarea class="dp-guide" data-field="guide" aria-label="${t('详细职责')}" spellcheck="false" ${builtin?'required':''}>${h(guide)}</textarea>
       ${builtin ? `<button class="small-button" data-edit="reset">${t('恢复内置职责')}</button>` : ''}` :
       `<label class="dp-label">${t('启用条件')}<textarea rows="3" data-field="what">${h(role.what)}</textarea></label>
-      ${prefs}${models(role,settings)}`}`;
+      ${prefs}${transfer}${models(role,settings)}`}`;
 }
 function limitsPane(settings) {
   const rows = Object.keys(pools).filter(key => Object.hasOwn(settings.limits,key));
@@ -192,7 +198,7 @@ export function createEditor(root, {limitsOnly = false, onSave} = {}) {
       root.querySelector(`[data-role="${index}"]`).textContent=role.name || t('未命名角色');
     } else if (d.field==='ask_first') draft.settings.ask_first=el.value;
     else if (d.field==='guide') draft.guides[role.id]=el.value;
-    else if (d.field==='what' || d.field==='fallback') role[d.field]=el.value;
+    else if (d.field==='what' || d.field==='fallback' || d.field==='transfer_mode') role[d.field]=el.value;
     else if (d.pref) (role.coordination ??= {})[d.pref]=el.checked;
     else if (d.limit) draft.settings.limits[d.pool][d.limit]=el.value===''?null:Number(el.value);
     else if (d.key) {

@@ -83,7 +83,7 @@ def _execute(records: Records, call_id: str) -> int:
                             write_json(directory / "handle.json", handle)
 
                 native = Native(records, task, process, output, session_changed, progress)
-                if task["provider"] in {"codex", "claude-code"} and not task.get("message_only"):
+                if task["provider"] in {"codex", "claude-code", "antigravity"} and not task.get("message_only"):
                     from .handoff import Checkpoint
                     native.checkpoint = Checkpoint(task)
                 native.tap = capture

@@ -40,6 +40,16 @@ def emit(value):
     print(json.dumps(value, ensure_ascii=False), flush=True)
 
 
+if provider == "antigravity" and "quota-on-handoff" in args:
+    if args[-1:] == ["models"]:
+        print("gemini-4-neon-xhigh\tGemini")
+        raise SystemExit()
+    if args[-2:] == ["usage", "--json"]:
+        emit({"command": {"data": {"groups": [{"buckets": [
+            {"bucket_id": "gemini-5h", "remaining_fraction": 0.6}]}]}}})
+        raise SystemExit()
+
+
 mentioned = ""
 
 
@@ -72,9 +82,10 @@ def prepare(prompt):
     return prompt
 
 
-def quota_after_write():
-    with Path("progress.txt").open("x", encoding="utf-8") as stream:
-        stream.write("first step\n")
+def quota_after_write(path="progress.txt"):
+    body = "first step\n" if path == "progress.txt" else "PRIVATE_CONTENT\n"
+    with Path(path).open("x", encoding="utf-8") as stream:
+        stream.write(body)
     if "quota-hold-stdout" in args:
         survivor = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), "-c", "import time; time.sleep(3.5)"],
                                     cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -82,7 +93,7 @@ def quota_after_write():
     if provider == "codex":
         emit({"method": "item/completed", "params": {"threadId": session, "item": {
             "type": "fileChange", "id": "write", "status": "completed",
-            "changes": [{"path": "progress.txt", "kind": {"type": "add"}}]}}})
+            "changes": [{"path": path, "kind": {"type": "add"}}]}}})
         emit({"method": "item/completed", "params": {"threadId": session, "item": {
             "type": "commandExecution", "id": "check", "status": "completed",
             "command": "echo PRIVATE_COMMAND", "aggregatedOutput": "PRIVATE_OUTPUT"}}})
@@ -97,10 +108,16 @@ def quota_after_write():
             os._exit(1)  # No terminal event or summary.
         emit({"method": "turn/completed", "params": {"threadId": session, "turn": {
             "id": "native-turn", "status": "failed", "error": error}}})
+    elif provider == "antigravity":
+        emit({"method": "session/update", "params": {"sessionId": session, "update": {
+            "sessionUpdate": "tool_call", "toolCallId": "write", "kind": "edit", "status": "completed",
+            "title": "PRIVATE_EDIT", "locations": [{"path": path}]}}})
+        emit({"jsonrpc": "2.0", "id": prompt_id, "error": {
+            "code": -32603, "message": "request failed", "data": {"reason": "QUOTA_EXHAUSTED"}}})
     else:
         emit({"type": "assistant", "session_id": session, "message": {"content": [
             {"type": "tool_use", "id": "write", "name": "Write",
-             "input": {"file_path": "progress.txt", "content": "first step\n"}}]}})
+             "input": {"file_path": path, "content": body}}]}})
         emit({"type": "user", "session_id": session, "message": {"content": [
             {"type": "tool_result", "tool_use_id": "write", "content": "PRIVATE_OUTPUT", "is_error": False}]}})
         emit({"type": "rate_limit_event", "session_id": session,
@@ -116,6 +133,12 @@ def quota_after_write():
 def finished(prompt):
     if provider in {"codex", "claude-code"} and prompt.split("\n", 1)[0] == "fixture:quota-after-write":
         return quota_after_write()
+    if "quota-on-handoff" in args and "fixture:quota-after-write" in prompt:
+        assert "progress.txt" in prompt and "PRIVATE_" not in prompt
+        if provider == "claude-code":
+            return quota_after_write("claude.txt")
+        if provider == "antigravity" and selected_model == "claude-opus-5-high":
+            return quota_after_write("third-party.txt")
     text = content(prompt)
     if provider == "codex":
         emit({"method": "item/completed", "params": {"threadId": session, "item": {"type": "agentMessage", "text": text}}})
@@ -262,6 +285,7 @@ if provider == "opencode":
 elif provider in {"cursor", "copilot", "codebuddy", "muse", "hermes", "nanobot", "dsh", "grok", "kimi", "antigravity", "jiuwen"}:
     marker = None
     prompt_id = None
+    selected_model = None
     unsupported_replied = False
     detached_tool = None
     for raw in sys.stdin:
@@ -295,6 +319,8 @@ elif provider in {"cursor", "copilot", "codebuddy", "muse", "hermes", "nanobot",
         elif method == "session/set_mode":
             emit({"id": value["id"], "result": {}})
         elif method in {"session/set_model", "session/set_config_option", "session/setModel", "session/setReasoningEffort"}:
+            if method == "session/set_model":
+                selected_model = params["modelId"]
             if "reject-selection" in args:
                 emit({"id": value["id"], "error": {"code": -32602, "message": "Native model/effort selection was rejected"}})
             else:
@@ -364,6 +390,11 @@ else:
             method = value.get("method")
             if method == "initialize":
                 emit({"id": value["id"], "result": {}})
+            elif method == "account/rateLimits/read" and "quota-on-handoff" in args:
+                emit({"id": value["id"], "result": {"rateLimits": {
+                    "primary": {"windowDurationMins": 300, "usedPercent": 30}}}})
+            elif method == "model/list" and "quota-on-handoff" in args:
+                emit({"id": value["id"], "result": {"data": [{"model": "gpt-6.2-sol"}]}})
             elif method == "thread/resume" and "resume-busy" in args:
                 # As Codex answers while another process (its app, an editor) has the thread open.
                 emit({"id": value["id"], "error": {"code": -32600, "message": f"thread {value['params'].get('threadId')} already has an active writer"}})

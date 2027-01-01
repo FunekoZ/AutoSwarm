@@ -26,6 +26,12 @@ def parser() -> argparse.ArgumentParser:
     view.add_argument("--summary", action="store_true", help="List the selection criteria used by the lead without querying providers")
     view.add_argument("--role", help="Read one role's working instructions by ID or name without querying providers")
     commands.add_parser("preview", help="Check a role without sending a prompt").add_argument("--role", required=True)
+    item = commands.add_parser("lead-transfer", help="Check the lead's quota and alternatives, or transfer with a brief")
+    item.add_argument("--from-pool", choices=("codex", "claude", "gemini", "3p"), help="Current subscription pool if the host cannot identify it")
+    item.add_argument("--cwd", "-C")
+    item.add_argument("--input", help="Start a new lead with a UTF-8 handoff brief, or - for stdin. Omit to preview")
+    item.add_argument("--confirmed", metavar="CHOICE", help="The confirmation_choice approved by the user for this transfer")
+    item.set_defaults(prompt=None)
     item = commands.add_parser("handoff", help="Preview a quota checkpoint or continue it in a new background call")
     item.add_argument("call_id")
     item.add_argument("--agent", help="Send the original assignment and progress to this provider in the same workspace")
@@ -175,6 +181,10 @@ def dispatch(args, records: Records):
             if args.role is not None:
                 return role_guide(config, args.role)
         return preview(config, args.role)
+    if name == "lead-transfer":
+        from .lead_transfer import transfer
+        return transfer(records, controller=args.controller, from_pool=args.from_pool, cwd=args.cwd,
+                        brief=prompt_from(args) if args.input is not None else None, confirmed=args.confirmed)
     if name == "handoff":
         from .handoff import handoff
         return handoff(records, args.call_id, controller=args.controller, agent=args.agent, model=args.model,

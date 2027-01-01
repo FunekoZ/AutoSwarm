@@ -28,6 +28,7 @@ class ACP:
         self.cancelled_request = None
         self.retry_prompt = None
         self.prompt_text = None
+        self.active_prompt = None
 
     def start(self):
         if self.n.task["provider"] in KEEPALIVE:
@@ -154,7 +155,22 @@ class ACP:
                 self.n.broker.withdraw(self.permission_keys.pop(request, request), "interrupted_for_message")
                 self.n.send({"id": request, "result": {"outcome": {"outcome": "cancelled"}}})
 
+    def quota_stop(self, event):
+        from .agy_checkpoint import quota_error
+        session = self.n.output.session_id
+        if (not session or self.n.task.get("message_only") or self.active_prompt != (event["id"], session)
+                or self.n.turn_done.is_set() or self.interrupted_for_message or self.permissions or self.interactions
+                or not quota_error(event, session)):
+            return False
+        self.active_prompt = None
+        self.n.output.error_code = "quota_exhausted"
+        self.n.output.error = "Antigravity reported exhausted quota"
+        self.n.output.terminal = True
+        self.n.finish_turn()
+        return True
+
     def completed(self, result):
+        self.active_prompt = None
         reason = result.get("stopReason")
         request_id = result.get("_meta", {}).get("codebuddy.ai/requestId")
         if (self.cancelled_request and reason == "cancelled" and not result.get("userMessageId")
@@ -224,6 +240,9 @@ class ACP:
             if params.get("sessionId") != self.n.output.session_id or not self.accepting:
                 return
             update = params.get("update", {})
+            if self.active_prompt and self.active_prompt[1] == params["sessionId"] and self.n.checkpoint is not None:
+                from .agy_checkpoint import observe
+                observe(self.n.checkpoint, update)
             meta = update.get("_meta", {})
             if self.n.task["provider"] == "jiuwen" and update.get("sessionUpdate") == "session_info_update" and meta.get("autoswarm/nativeSessionId"):
                 # JiuwenSwarm names a new session when its first run starts (AutoSwarm's bridge reports it).

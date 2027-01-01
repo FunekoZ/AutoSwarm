@@ -237,6 +237,25 @@ class DeskDispatchSettingsTests(unittest.TestCase):
         self.assertEqual(reset["settings"]["ask_first"], defaults["ask_first"])
         self.assertEqual(self.records.config()["dispatch"], {**saved, "ask_first": defaults["ask_first"]})
 
+    def test_transfer_policy_follows_lead_without_replacing_models_or_fallback(self):
+        original = self.records.config()["dispatch"]["roles"][0]
+        state = dispatch_settings.load(self.records)
+        self.assertEqual(state["defaults"]["roles"][0]["transfer_mode"], "ask")
+        for mode, rule in (("auto", "自行决定"), ("off", "主智能体不转移"), ("ask", "--confirmed")):
+            state["settings"]["roles"][0]["transfer_mode"] = mode
+            state = dispatch_settings.save(self.records, state)
+            config = self.records.config()
+            expected = original if mode == "ask" else dict(original, transfer_mode=mode)
+            self.assertEqual(config["dispatch"]["roles"][0], expected)
+            self.assertIn(rule, dispatch.preview(config)["instructions"])
+            self.assertNotIn("lead-transfer", dispatch.role_guide(config, "ordinary")["instructions"])
+        for index, value in ((0, True), (0, "manual"), (1, "auto")):
+            state = dispatch_settings.load(self.records)
+            state["settings"]["roles"][index]["transfer_mode"] = value
+            with self.assertRaises(SwarmError):
+                dispatch_settings.save(self.records, state)
+            self.assertEqual(self.records.config(), config)
+
     def test_concurrent_edits_cannot_overwrite_one_another(self):
         state = dispatch_settings.load(self.records)
 

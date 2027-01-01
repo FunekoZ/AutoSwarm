@@ -22,11 +22,13 @@ Set model priorities, reasoning effort and a fallback for each role. Candidates 
 
 ## Resume from a checkpoint
 
-A first `run --role` assignment to Codex or Claude Code can switch workers once after a confirmed quota stop. The replacement starts a new session in the same directory. It checks the files against the original task, available plan steps and recent operation states before continuing. If instructions changed, permissions cannot be preserved or no replacement qualifies, the checkpoint stays available for review.
+When a subagent runs out of quota, the next available model checks the files, plan and recent actions in the same workspace, then continues the unfinished work. If that model also runs out, the role’s priorities determine who takes over next. **There is no cap on handoffs. Each assignment skips every quota pool it has exhausted.** When all candidates are out of quota, the lead receives the original task and progress from each handoff and finishes the work itself.
+
+The lead can also transfer work before it runs out. In Desk, open **Subagent settings** and select the lead. Choose **Let the lead decide**, **Ask me every time** or **Never transfer**. [See lead transfer settings](desktop/README.md#lead-transfer)
 
 ![Demo task showing Codex finishing the navigation check and Antigravity taking over the narrow-screen form check](docs/assets/personal/handoff-en.png)
 
-Foreground calls follow the replacement. For background tasks, the parent’s normal `wait` triggers the check. Use `--no-auto-handoff` on the initial call to require manual review.
+Foreground `run --role` calls follow handoffs directly. For background calls, the parent checks for handoffs when it runs `wait`. Codex, Claude Code or Antigravity must report an explicit quota stop. If instructions changed or permissions cannot be preserved, the lead must review progress first. Use `--no-auto-handoff` to disable automatic handoffs for a task.
 
 ## Manage dispatch in Desk
 

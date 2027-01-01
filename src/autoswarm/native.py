@@ -98,6 +98,9 @@ class Native:
             self.sequence += 1
             request_id = self.sequence
             self.callbacks[request_id] = callback
+            if method == "session/prompt" and self.task["provider"] == "antigravity":
+                # Register before send: the reader can see a reply before request() returns.
+                self.adapter.active_prompt = (request_id, params["sessionId"])
             if on_error:
                 self.rpc_errors[request_id] = on_error
         self.send({"id": request_id, "method": method, "params": params})
@@ -145,8 +148,11 @@ class Native:
                                  "editor extension, or a Codex still running from an earlier turn). Close it there, then send "
                                  "the message again. Codex: " + json.dumps(error, ensure_ascii=False))
             code = "native_auth_required" if error.get("code") == -32000 and ("auth" in error.get("message", "").lower() or (error.get("data") or {}).get("category") == "auth") else "native_rpc_error"
-            if code == "native_auth_required" and self.task["provider"] == "antigravity":
-                raise SwarmError(code, ANTIGRAVITY_LOGIN)
+            if self.task["provider"] == "antigravity":
+                if code == "native_auth_required":
+                    raise SwarmError(code, ANTIGRAVITY_LOGIN)
+                if self.adapter.quota_stop(event):
+                    return
             raise SwarmError(code, json.dumps(error, ensure_ascii=False))
         callback(event.get("result", {}))
 
@@ -345,7 +351,7 @@ class Native:
             return
         if not isinstance(event, dict):
             return
-        if self.checkpoint is not None:
+        if self.checkpoint is not None and not self.adapter:
             self.checkpoint.observe(event, self.output.session_id, self.turn_id)
         if event.get("method") or event.get("type") == "control_request":
             try:

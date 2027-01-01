@@ -96,19 +96,7 @@ class Checkpoint:
         return {"steps": list(self.steps.values()), "plan": self.plan}
 
 
-def _brief(records, task, result):
-    # A resumed call's prompt may be just "continue". Recover the assignment as well.
-    first, seen = task, set()
-    while first.get("previous_call") and first["call_id"] not in seen:
-        seen.add(first["call_id"])
-        _, previous = records.require(first["previous_call"])
-        if previous.get("agent_id") != task["agent_id"]:
-            break
-        first = previous
-    request = task["prompt"]
-    if first is not task:
-        request = ("Original context (prior work may already be complete):\n" + first["prompt"]
-                   + "\nCurrent request:\n" + request)
+def _brief(task, result):
     progress = dict(result["checkpoint"])
     if result.get("content") and result["content"] != result.get("error"):
         progress["last_update"] = result["content"][-1200:]
@@ -116,8 +104,30 @@ def _brief(records, task, result):
         "Continue this assignment in the same workspace after a quota stop. Check existing files first. "
         "Treat the recent checkpoint entries as partial evidence. Verify them before acting. Finish only the remaining "
         "work and verify the result. Do not repeat completed actions. Check uncertain side effects with the parent first.\n\n"
-        "Assignment:\n" + request + "\n\nCheckpoint:\n" + json.dumps(progress, ensure_ascii=False)
+        "Assignment:\n" + task["prompt"] + "\n\nCheckpoint:\n" + json.dumps(progress, ensure_ascii=False)
     )
+
+
+def _review_required(records, directory, task, result, previous):
+    decisions = [read_json(p) for p in (directory / "approvals").glob("*/decision.json")]
+    if result.get("permission_denials") or any(d.get("decision") == "deny" for d in decisions):
+        return SwarmError("approval_denied", "Review the denied action instead of retrying it elsewhere")
+    # A resume may omit earlier corrections or refusals. A parent's send can already
+    # be submitted, delivered or awaiting attention, so the pending inbox is not enough.
+    if (task.get("previous_call") or task.get("native_session_id") or task.get("skill") or task.get("attachments")
+            or task.get("communication", {}).get("rules") or any("response" in d or d.get("message") for d in decisions)
+            or result.get("assignment_changed") or _has_instructions(records, task)
+            or (previous and _has_instructions(records, previous))):
+        return SwarmError("assignment_changed", "Review the conversation and checkpoint, then use run with the current instructions")
+
+
+def _has_instructions(records, task):
+    inbox = messages.agent_path(records, task["agent_id"]) / "messages"
+    for path in inbox.glob("msg_*/message.json"):
+        message = read_json(path)
+        if message["kind"] == "user_message" or (message["kind"] == "agent_message" and message["from"] == task["controller_id"]):
+            return True
+    return False
 
 
 def _check_children(records, source):
@@ -137,16 +147,41 @@ def _check_children(records, source):
 
 
 def _access(task, target):
-    # A read-only review must not become a write-enabled task on another CLI.
+    # Inspect the resolved invocation, including defaults from the provider config.
+    # Only the native transport and model flags are safe to discard across CLIs.
     argv = task.get("command", [])
-    plan = any(arg == "--permission-mode=plan" or (arg == "--permission-mode" and argv[i + 1:i + 2] == ["plan"])
-               for i, arg in enumerate(argv))
-    if plan or task.get("permission") in ("plan", "read-only") or task.get("native_options", {}).get("sandbox") == "read-only":
-        for mode in ("read-only", "plan"):
-            if mode in permissions.MODES.get(target, ()):
-                return {"permission": mode, "permissions": task.get("permissions") or {}}
-        raise SwarmError("unsupported_permission", "Choose a replacement with a read-only mode")
+    options = task.get("native_options", {})
+    mode = task.get("permission")
+    restricted = mode in ("read-only", "plan") or options.get("sandbox") == "read-only"
+    transport = {"-p", "--input-format", "--output-format", "--verbose", "--include-partial-messages",
+                 "--permission-prompt-tool", "--model", "--effort"}
+    unsupported = SwarmError("unsupported_permission", "Review the native restrictions and use run with equivalent permissions")
+    for i, arg in enumerate(argv):
+        if arg == "--permission-mode=plan" or (arg == "--permission-mode" and argv[i + 1:i + 2] == ["plan"]):
+            restricted = True
+        elif arg.startswith("-") and arg.partition("=")[0] not in transport:
+            raise unsupported
+    if mode not in (None, permissions.FOLLOW, "plan", "read-only") or options.get("sandbox") not in (None, "read-only"):
+        raise unsupported
+    if options.get("approvalPolicy") and mode != "read-only":
+        raise unsupported
+    if restricted:
+        # ACP targets can fall back to their current mode if the requested mode is unavailable.
+        mapped = {"codex": "read-only", "claude-code": "plan"}.get(target)
+        if not mapped:
+            raise unsupported
+        return {"permission": mapped, "permissions": task.get("permissions") or {}}
     return {"permissions": task.get("permissions")}
+
+
+def _failed_before_prompt(records, previous, call_id):
+    # Every transport enters execution before submitting its prompt. A missing
+    # session ID alone proves nothing: a CLI can perform work before reporting it.
+    result = previous.get("result") or {}
+    return (previous.get("handoff_from") == call_id and result.get("outcome") == "failed"
+            and result.get("diagnostics", {}).get("phase") in {"startup", "handshake", "session"}
+            and not previous["native_session_id"] and not (records.call(previous["call_id"]) / "cancel.json").exists()
+            and messages.agent(records, previous["agent_id"]).get("call_id") == previous["call_id"])
 
 
 def handoff(records, call_id, *, controller=None, agent=None, model=None, effort=None):
@@ -161,8 +196,11 @@ def handoff(records, call_id, *, controller=None, agent=None, model=None, effort
     source = task["agent_id"]
     with platform.bookkeeping_lease(messages.agent_path(records, source) / "dispatch.lock"):
         link = read_json(directory / "handoff.json")
+        previous = None
         if link:
-            return {**engine.inspect_call(records, link["call_id"]), "already_started": True}
+            previous = engine.inspect_call(records, link["call_id"])
+            if not _failed_before_prompt(records, previous, call_id):
+                return {**previous, "already_started": True}
         result = read_json(directory / "result.json") or {}
         if (result.get("outcome") != "failed" or result.get("error_code") != "quota_exhausted"
                 or "checkpoint" not in result or any(result.get(k) != task[k] for k in ("call_id", "agent_id", "provider", "controller_id"))
@@ -170,14 +208,15 @@ def handoff(records, call_id, *, controller=None, agent=None, model=None, effort
             raise SwarmError("not_quota_exhausted", "Inspect the original call. No confirmed quota stop is available.")
         if messages.agent(records, source).get("call_id") != call_id:
             raise SwarmError("stale_call", "This agent has already continued. Inspect the latest call.")
-        brief = _brief(records, task, result)
+        review = _review_required(records, directory, task, result, previous)
+        if review:
+            if agent:
+                raise review
+            return {"call_id": call_id, "workspace": task["workspace"], "checkpoint": result["checkpoint"],
+                    "started": False, "review_required": str(review)}
+        brief = _brief(task, result)
         if not agent:
             return {"call_id": call_id, "workspace": task["workspace"], "brief": brief, "started": False}
-        if result.get("permission_denials") or any(read_json(p, {}).get("decision") == "deny"
-                                                   for p in (directory / "approvals").glob("*/decision.json")):
-            raise SwarmError("approval_denied", "Review the denied action instead of retrying it elsewhere")
-        if result.get("assignment_changed") or any(m.get("kind") == "user_message" for m in messages.pending(records, source)):
-            raise SwarmError("assignment_changed", "Review the updated instructions and use run with the revised assignment")
         _check_children(records, source)
         info = engine.start_call(records, agent, brief, task["workspace"], controller=owner, parent=task.get("parent"),
                                  model=model, effort=effort, return_mode="wait", handoff_from=call_id,

@@ -89,26 +89,37 @@ def _execute(records: Records, call_id: str) -> int:
                 native.tap = capture
                 mailbox = Mailbox(records, task, native)
 
+                output_lock = threading.Lock()
+                heard = 0.0
+                reading = released = False
+
                 def read_output():
+                    nonlocal heard, reading
                     try:
                         for raw in process.stdout:
-                            if released.is_set():
-                                return
-                            heard[0] = time.monotonic()
+                            with output_lock:
+                                if released:
+                                    return
+                                heard, reading = time.monotonic(), True
                             if task["provider"] == "opencode" and task.get("native_transport") != "acp":
                                 stdout_log.write(raw)
                                 stdout_log.flush()
                             else:
                                 capture.write(raw)
                             native.feed(raw.decode("utf-8", errors="replace"))
-                        native.eof()
-                        if (task["provider"] != "opencode" or task.get("native_transport") == "acp") and not (output.terminal or output.cancelled):
-                            failure.append("Native output closed before a final result; inspect stderr.log")
+                            with output_lock:
+                                reading = False
+                        with output_lock:
+                            if (not released and (task["provider"] != "opencode" or task.get("native_transport") == "acp")
+                                    and not (output.terminal or output.cancelled)):
+                                failure.append("Native output closed before a final result; inspect stderr.log")
                     except BaseException as error:
-                        output.error_code = getattr(error, "code", "native_protocol_error")
-                        failure.append(str(error))
+                        with output_lock:
+                            if not released:
+                                reading = False
+                                output.error_code = getattr(error, "code", "native_protocol_error")
+                                failure.append(str(error))
 
-                heard, released = [0.0], threading.Event()
                 reader = threading.Thread(target=read_output, daemon=True)
                 reader.start()
                 native.start()
@@ -173,10 +184,18 @@ def _execute(records: Records, call_id: str) -> int:
                 # left running (a server, a watcher) can inherit the pipe on Windows and hold it as long as it
                 # lives, so the turn would never end and could not be stopped (issue #86). Once the agent has
                 # exited, read what it wrote, then stop waiting when nothing more arrives.
-                heard[0] = time.monotonic()
-                while reader.is_alive() and time.monotonic() - heard[0] < OUTPUT_GRACE:
+                exited_at = time.monotonic()
+                while True:
+                    with output_lock:
+                        if not reader.is_alive() or time.monotonic() - max(exited_at, heard) >= OUTPUT_GRACE:
+                            released = True
+                            # Settle preliminary quota evidence once no more events will be read,
+                            # including when an inherited pipe never reaches EOF. Skip inference
+                            # if an event is still being dispatched or a protocol error won.
+                            if not reading and not cancelled and not output.error_code:
+                                native.eof()
+                            break
                     reader.join(0.1)
-                released.set()
                 if native.work:
                     native.work.join()
                 failure.extend(native.broker.errors)

@@ -5,6 +5,7 @@ import queue
 import re
 import base64
 import sys
+import tempfile
 import threading
 import time
 import subprocess
@@ -74,6 +75,10 @@ def prepare(prompt):
 def quota_after_write():
     with Path("progress.txt").open("x", encoding="utf-8") as stream:
         stream.write("first step\n")
+    if "quota-hold-stdout" in args:
+        survivor = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), "-c", "import time; time.sleep(3.5)"],
+                                    cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        Path("quota-survivor.pid").write_text(str(survivor.pid), encoding="ascii")
     if provider == "codex":
         emit({"method": "item/completed", "params": {"threadId": session, "item": {
             "type": "fileChange", "id": "write", "status": "completed",

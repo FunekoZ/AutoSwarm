@@ -248,7 +248,9 @@ Run setup **from the updated package**: the installed Skill has its own runtime 
 
 ### Use and recover
 
-When Codex or Claude Code reports a quota stop, preview the assignment, recent plan, tool status and last response excerpt with `autoswarm handoff <call-id>`. If you can share this context, add `--agent <provider>` to start a fresh worker in the same workspace. Use `wait` with the new ID. Verify actual files and uncertain side effects before retrying. In a standalone terminal, pass the original `--controller <id>` before the subcommand.
+When Codex or Claude Code reports a quota stop, preview the checkpoint with `autoswarm handoff <call-id>` and check the workspace. If you can share the assignment and progress, add `--agent <provider>` to start a fresh worker in the same workspace. Use `wait` with the new ID. In a standalone terminal, pass the original `--controller <id>` before the subcommand.
+
+Direct handoff requires a self-contained, single-turn assignment. If the preview says `review_required` or permissions cannot be preserved, check the latest instructions, approvals and side effects before using `run` for the remaining work. If the replacement fails to sign in before receiving the task, you can choose another with the original ID. Once work may have started, repeating the command returns the existing replacement ID.
 
 Follow the installed Skill to select agents, delegate ready work, collect results with `wait --any`, handle intermediate questions/approvals and verify deliverables before answering. Ordinary tasks use the current conversation; native wake-up is optional and needs a supported host binding.
 

@@ -202,6 +202,9 @@ def invocation(task: dict, config: dict) -> list[str]:
     # A Desk permission mode overrides native settings and config args.
     from .permissions import launch
     flags, settings, _ = launch(task)
+    if task.get("handoff_from") and task.get("permission") in ("plan", "read-only"):
+        if name not in {"codex", "claude-code"} or any(arg.startswith("-") for arg in command[1:] + native_args):
+            raise SwarmError("unsupported_permission", "Cannot confirm the replacement's read-only mode with this configuration")
     native_args += flags
     options.update(settings)
     if task.get("effort"):

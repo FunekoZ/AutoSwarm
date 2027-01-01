@@ -6,19 +6,25 @@
 
 ## Subagent settings
 
-Open **Subagent settings** directly below **Quota and usage** in the sidebar.
+Open **Subagent settings** directly below **Quota and usage** in the sidebar. Start with Lead, Routine tasks, Frontend & docs and Mechanical tasks, or add your own roles.
 
-- **Roles and models** — Choose a role and model for each subagent. Use **When to use this role** to describe which tasks it should handle and **Instructions** to explain how to do them.
+- **Roles and models** — Choose a role and model for each subagent. Put selection criteria and exceptions in **When to use this role**. Keep steps, permissions and deliverables in **Instructions**, which the lead reads after choosing the role.
 - **Ask me first** — Tell the lead which decisions need your input. Native permissions and billing approvals still apply separately.
 - **Preview** — Save your rules and pick a role to see the first choice, alternatives and reasons for skipping candidates.
 
-Choose **Latest in family** to follow the newest matching model your tool lists. For example, set the Antigravity family to `gemini` and effort to `high` to use the latest Gemini at that effort. Choose **Model ID** to pin a specific version. Claude Code resolves [model aliases](https://code.claude.com/docs/en/model-config) such as `opus` itself.
+Built-in and newly added subagent roles try Codex `astra`, then Codex `sol`, then Antigravity `neon`, all at `xhigh` effort. Updates leave saved roles alone. Astra and Sol share Codex quota, so a quota stop there skips both.
+
+Choose a provider and open the model field to search its list. Click a suggestion or use the arrow keys and Enter. Manual entry still works if the list is unavailable.
+
+- **Latest in family** finds a case-insensitive fragment in Codex or Antigravity model IDs. For example, type `neo` or `NEO`, choose `neon` and set effort to `xhigh` to match `gemini-4-neon-xhigh`. The broader `gemini` matches several families. Matching versions are sorted by the text and numbers in their IDs.
+- **Model ID** lets you search with a fragment and save the complete ID. Dispatch matches that full ID without regard to case. Antigravity IDs can include their own effort level.
+- **Family alias** uses the [model aliases](https://code.claude.com/docs/en/model-config) provided and resolved by Claude Code.
 
 Add or remove roles and candidate models, then drag the handle at the start of a row to reorder them. Priority numbers stay in place. For example, moving Gemini to the row marked 1 makes it a top choice. Keep at least one candidate per role.
 
 Uncheck a role to pause assignments without losing its models or instructions. The lead stays enabled. **Restore defaults** on the roles tab removes custom roles and restores the built-in roles, models and instructions. Restore **Ask me first** and **Quota limits** separately on their own screens. Changes take effect when you select **Save changes**.
 
-![The UI and writing role uses Gemini first, with the lead’s host as a fallback](../docs/assets/personal/roles-en.png)
+![The default Astra, Sol and Neon order with the Gemini family picker open](../docs/assets/personal/roles-en.png)
 
 ## Lead transfer
 
@@ -50,7 +56,7 @@ Desk groups the original assignment and its replacement in one subtask row. Expa
 
 ## Connect your own subscriptions
 
-The [example configuration](../docs/examples/dispatch.json) starts with external providers disabled. The preview for general work selects the lead’s own host, which handles local delegation.
+The [example configuration](../docs/examples/dispatch.json) starts with external providers disabled. Until you enable them, the preview explains why candidates are skipped and work falls back to the lead.
 
 1. Copy the example outside the repository. Under `tools`, set `enabled` to `true` for the installed providers you want to use (`codex`, `agy` or `claude`). Set `billing` to `"plan"` only for a confirmed subscription. Claude Code also requires a [quota reading](#claude-code-quota-readings).
 2. Set `roles[].models` to model IDs or families available through each CLI. Automatic handoff requires another external candidate for the role with sufficient quota and compatible permissions.

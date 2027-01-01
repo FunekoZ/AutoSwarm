@@ -10,7 +10,9 @@ Define custom roles for your subagents and assign a model to each role. For exam
 
 Save the rules once and the lead can use your chosen model for future tasks of the same kind. You can also give a role backup models to use when the first choice runs low on quota.
 
-![The UI and writing role uses Gemini first, with the lead’s host as a fallback](docs/assets/personal/roles-en.png)
+![The default Astra, Sol and Neon order with the Gemini family picker open](docs/assets/personal/roles-en.png)
+
+Subagents try **Astra → Sol → Neon** by default, all at `xhigh` effort. Type `neo` in the picker to find Neon, regardless of case. [Enable your providers](desktop/README.md#connect-your-own-subscriptions) before dispatching to them.
 
 ## Choose a worker by quota
 

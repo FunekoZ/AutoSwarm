@@ -11,7 +11,7 @@ from pathlib import Path
 from .. import dispatch, platform
 from ..records import Records, SwarmError, write_json
 
-ROLE_FIELDS = ("id", "name", "what", "pick", "fallback", "coordination", "enabled", "transfer_mode")
+ROLE_FIELDS = ("id", "name", "what", "pick", "fallback", "enabled", "transfer_mode")
 MODEL_FIELDS = ("tool", "model", "family", "effort", "priority")
 TOOL_FIELDS = ("name", "enabled", "billing", "models_off")
 LIMIT_FIELDS = ("stop_5h", "stop_weekly")
@@ -54,7 +54,8 @@ def _snapshot(records, saved):
     limits = {pool: {key: stored_limits.get(pool, {}).get(key, 1) for key in LIMIT_FIELDS}
               for tool, pools in TOOL_POOLS.items() for pool in pools if tool in tools or pool in stored_limits}
     defaults = _defaults(tools)
-    guides = {role["id"]: role.get("guide", defaults["guides"].get(role["id"], "")) for role in saved["roles"]}
+    guides = {role["id"]: dispatch.upgrade_role(role).get("guide", defaults["guides"].get(role["id"], ""))
+              for role in saved["roles"]}
     revision_seed = json.dumps([os.path.normcase(str(records.home)), saved, guides, defaults],
                                sort_keys=True, ensure_ascii=False)
     revision = hashlib.sha256(revision_seed.encode("utf-8")).hexdigest()
@@ -128,7 +129,7 @@ def _edit_roles(roles, submitted):
         dispatch._check(role_id != "lead" or enabled, "The lead role cannot be disabled")
         if enabled != role.get("enabled", True):
             role["enabled"] = enabled
-        role.update(_fields(update, ("what", "pick", "fallback", "coordination")))
+        role.update(_fields(update, ("what", "pick", "fallback")))
         if role_id == "lead" and update.get("transfer_mode") == "ask":
             role.pop("transfer_mode", None)
         elif "transfer_mode" in update:
@@ -181,10 +182,13 @@ def save(records: Records, payload: dict) -> dict:
             raise SwarmError("dispatch_settings_conflict", "Dispatch settings changed. Reload them before saving.")
         visible = current["settings"]
         dispatch._check(edited.get("tools", visible["tools"]) == visible["tools"], "Tool settings are read-only in Desk")
+        guides = payload.get("guides", {})
+        if "roles" in edited or guides:
+            saved["roles"] = [dispatch.upgrade_role(role) for role in saved["roles"]]
         if "roles" in edited:
             saved["roles"] = _edit_roles(saved["roles"], edited["roles"])
         _edit_limits(saved, edited.get("limits", {}), visible["limits"])
-        _edit_guides(saved["roles"], payload.get("guides", {}), set(current["guides"]), current["defaults"]["guides"])
+        _edit_guides(saved["roles"], guides, set(current["guides"]), current["defaults"]["guides"])
         if "ask_first" in edited and edited["ask_first"] != visible["ask_first"]:
             saved["ask_first"] = edited["ask_first"]
         after = _snapshot(records, dispatch._validate(saved))

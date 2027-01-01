@@ -538,6 +538,7 @@ app.whenReady().then(async () => {
     const token = generation;
     let args, input = '';
     if (action === 'load') args = ['desk', 'dispatch'];
+    else if (action === 'models' && ['codex', 'agy', 'claude'].includes(value)) args = ['desk', 'dispatch', '--models', value];
     else if (action === 'save' && value?.revision && value.settings) {
       args = ['desk', 'dispatch', '--save'];
       input = JSON.stringify(value);

@@ -48,23 +48,23 @@ class DispatchTests(unittest.TestCase):
 
     def test_roles_accept_old_and_new_chinese_names_without_renaming_config(self):
         names = {
-            "lead": ("主智能体", "主智能体"),
+            "lead": ("主智能体",),
             "planner": ("规划者", "方案规划"),
             "deputy": ("副手", "独立评审"),
             "secretary": ("秘书", "任务协调"),
-            "frontend": ("前端和文字", "界面与文稿"),
+            "frontend": ("前端和文字", "界面与文稿", "前端文档"),
             "hard": ("难任务", "复杂问题处理"),
             "ordinary": ("普通任务", "常规任务"),
-            "mechanical": ("机械活", "批量处理"),
+            "mechanical": ("机械活", "批量处理", "机械工作"),
         }
-        for role_id, (old_name, new_name) in names.items():
-            for display_name in (old_name, new_name):
+        for role_id, aliases in names.items():
+            for display_name in aliases:
                 with self.subTest(role=role_id, display=display_name):
                     self.settings["roles"] = [dict(self.role, id=role_id, name=display_name)]
                     choice = dispatch.preview(self.config, role_id)
                     self.assertEqual(choice["name"], display_name)
-                    self.assertEqual(dispatch.preview(self.config, old_name), choice)
-                    self.assertEqual(dispatch.preview(self.config, new_name), choice)
+                    for alias in aliases:
+                        self.assertEqual(dispatch.preview(self.config, alias), choice)
                     self.assertEqual(self.settings["roles"][0]["name"], display_name)
 
     def test_exact_role_ids_and_configured_names_take_priority_over_aliases(self):
@@ -116,6 +116,40 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(self.choose()["candidates"][0]["tool"], "codex")
         self.role["models"] = [dict(CODEX, priority=2), dict(AGY, priority=3), dict(THIRD, priority=1)]
         self.assertEqual(self.choose()["candidates"][0]["pool"], "3p")
+
+    def test_family_substrings_ignore_case_and_preserve_the_latest_catalog_id(self):
+        self.role["pick"] = "order"
+        self.role["models"] = [dict(CODEX, family="StR"), dict(AGY, family="NEO"), dict(AGY, effort="high")]
+        self.data["codex"]["models"] = ["gpt-6.9-astra", "GPT-6.10-Astra"]
+        self.data["agy"]["models"] = [
+            "gemini-4.9-neon-xhigh", "Gemini-4.10-Neon-XHigh", "gemini-5-neon-xhigh-preview", "gemini-3-neon-high",
+        ]
+        rows = self.choose()["candidates"]
+        self.assertEqual([row["reason"] for row in rows], ["", "", ""])
+        self.assertEqual([(row["model"], row["pool"]) for row in rows], [
+            ("GPT-6.10-Astra", "codex"), ("Gemini-4.10-Neon-XHigh", "gemini"), ("gemini-3-neon-high", "gemini"),
+        ])
+
+    def test_exact_model_ignores_case_but_rejects_substrings_and_respects_disabled_models(self):
+        self.data["agy"]["models"] = ["Gemini-4-Neon-XHigh"]
+        self.role["models"] = [{"tool": "agy", "model": "gemini-4-neon-xhigh"}]
+        row = self.choose()["candidates"][0]
+        self.assertTrue(row["selected"], row)
+        self.assertEqual(row["model"], "Gemini-4-Neon-XHigh")
+        for disabled in ("NEON", "GEMINI-4-NEON-XHIGH"):
+            self.settings["tools"]["agy"]["models_off"] = [disabled]
+            self.assertEqual(self.choose()["candidates"][0]["reason"], "model_disabled")
+        self.settings["tools"]["agy"]["models_off"] = []
+        self.role["models"][0]["model"] = "Neon-XHigh"
+        self.assertEqual(self.choose()["candidates"][0]["reason"], "model_unavailable")
+
+    def test_claude_passes_alias_to_the_cli_without_a_model_catalog(self):
+        self.settings["tools"]["claude"] = {"enabled": True, "billing": "plan"}
+        self.data["claude"] = {"pools": {"claude": pool(60)}}
+        self.role["models"] = [{"tool": "claude", "family": "Opus"}]
+        row = self.choose()["candidates"][0]
+        self.assertTrue(row["selected"])
+        self.assertEqual(row["model"], "Opus")
 
     def test_tied_spare_stable_and_unknown_reset_scored_as_zero(self):
         self.data["codex"]["pools"]["codex"] = pool(63)
@@ -207,51 +241,84 @@ class DispatchTests(unittest.TestCase):
                 dispatch.preview(saved, "missing")
             self.read.assert_not_called()
 
-    def test_coordination_is_optional_and_independent_of_duties_and_eligibility(self):
+    def test_legacy_coordination_only_changes_the_secretary_guide(self):
         self.role.update(id="secretary", models=[AGY, CODEX])
-        # No eligible Antigravity model. A preference cannot block an alternative.
         self.data["agy"]["pools"]["gemini"] = pool(0)
-        original = dispatch.instructions("secretary")
-        for together in (True, False):
-            for group in (True, False):
-                prefs = {"prefer_same_tool": together, "prefer_group_dispatch": group}
+        original = dispatch.preview(self.config, "secretary")
+        self.assertEqual(original["candidates"][0]["tool"], "codex")
+        self.assertNotIn("instructions", original)
+        self.assertNotIn("coordination", original)
+        self.assertNotIn("dispatch_advice", original)
+        self.assertEqual(dispatch.role_guide(self.config, "secretary")["instructions"], "")
+        for prefs in ({}, {"prefer_same_tool": True}, {"prefer_group_dispatch": True},
+                      {"prefer_same_tool": False, "prefer_group_dispatch": False},
+                      {"prefer_same_tool": True, "prefer_group_dispatch": True}):
+            with self.subTest(prefs=prefs):
                 self.role["coordination"] = prefs
                 info = dispatch.role_guide(self.config, "secretary")
-                self.assertEqual(info["instructions"], original)
-                self.assertEqual(info["coordination"], prefs)
-                advice = info.get("dispatch_advice", "")
-                self.assertEqual("同一工具" in advice, together)
-                self.assertEqual("整组" in advice, group)
-                preview = dispatch.preview(self.config, "secretary")
-                self.assertEqual(preview.get("dispatch_advice", ""), advice)
-                self.assertEqual(preview["candidates"][0]["tool"], "codex")
-        self.role["coordination"] = {"prefer_same_tool": "false"}
-        with self.assertRaises(SwarmError):
-            dispatch.role_guide(self.config, "secretary")
+                self.assertNotIn("coordination", info)
+                self.assertNotIn("dispatch_advice", info)
+                guide = info["instructions"]
+                if not any(prefs.values()):
+                    self.assertEqual(guide, "")
+                for key, text in (("prefer_same_tool", "同一工具"), ("prefer_group_dispatch", "整组")):
+                    self.assertEqual(sum(text in line for line in guide.splitlines()), int(prefs.get(key, False)))
+                self.assertEqual(dispatch.preview(self.config, "secretary"), original)
 
-    def test_import_keeps_local_preferences_when_legacy_config_lacks_them(self):
+    def test_invalid_legacy_coordination_is_rejected_before_preview(self):
+        for role, prefs in (("secretary", {"prefer_same_tool": "false"}),
+                            ("secretary", {"unrecognized": True}), ("ordinary", {"prefer_same_tool": True})):
+            self.role.update(id=role, coordination=prefs)
+            with self.subTest(role=role, prefs=prefs), self.assertRaises(SwarmError):
+                dispatch.preview(self.config, role)
+        self.read.assert_not_called()
+
+    def test_import_converts_enabled_legacy_preferences_into_guide_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             records = Records(tmp)
             source = Path(tmp) / "legacy.json"
             prefs = {"prefer_same_tool": True, "prefer_group_dispatch": False}
-            self.role.update(id="secretary", what="Coordinate.", coordination=prefs, enabled=False)
-            write_json(records.home / "config.json", self.config)
-            self.role.pop("coordination")
-            self.role.pop("enabled")
-            self.role.update(what="Old text", models=[LEAD])
+            self.role.update(id="secretary", coordination=prefs)
             write_json(source, self.settings)
             dispatch.import_settings(records, source)
             saved, = records.config()["dispatch"]["roles"]
-            self.assertEqual(saved, dict(self.role, what="Coordinate.", coordination=prefs, enabled=False))
-            self.role.update(coordination={"prefer_group_dispatch": True}, enabled=True)
+            self.assertNotIn("coordination", saved)
+            self.assertEqual(saved["guide"].count("同一工具"), 1)
+            self.assertNotIn("整组", saved["guide"])
+            dispatch.import_settings(records, source)
+            self.assertEqual(records.config()["dispatch"]["roles"], [saved])
+
+    def test_import_updates_criterion_but_keeps_omitted_guide_and_enablement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            records = Records(tmp)
+            source = Path(tmp) / "legacy.json"
+            guide = "Track the agreed handoffs."
+            self.role.update(id="secretary", what="New criterion", models=[LEAD])
+            prior = dict(self.role, what="Old criterion", guide=guide, enabled=False, models=[CODEX],
+                         coordination={"prefer_same_tool": True})
+            write_json(records.home / "config.json", {"dispatch": dict(self.settings, roles=[prior])})
+            write_json(source, self.settings)
+            dispatch.import_settings(records, source)
+            saved, = records.config()["dispatch"]["roles"]
+            duties = saved["guide"]
+            self.assertEqual(saved, dict(self.role, guide=duties, enabled=False))
+            self.assertIn(guide, duties)
+            self.assertEqual(duties.count("同一工具"), 1)
+            self.assertNotIn("整组", duties)
+            dispatch.import_settings(records, source)
+            self.assertEqual(records.config()["dispatch"]["roles"], [saved])
+            self.role.update(guide="Record decisions.", enabled=True)
             write_json(source, self.settings)
             dispatch.import_settings(records, source)
             self.assertEqual(records.config()["dispatch"]["roles"], [self.role])
+            self.assertEqual(dispatch.role_guide(records.config(), "secretary")["instructions"], self.role["guide"])
 
     def test_only_known_ids_can_select_a_role_file(self):
-        self.assertEqual(dispatch.instructions("../roles"), "")
+        self.assertEqual(dispatch.BUILTIN_ROLES, {"lead", "ordinary", "frontend", "mechanical"})
+        for role_id in ("../roles", "planner", "deputy", "secretary", "hard"):
+            self.assertEqual(dispatch.instructions(role_id), "")
         for role_id in dispatch.BUILTIN_ROLES:
             guide = dispatch.instructions(role_id)
             self.assertTrue(guide.startswith(f"## {role_id} "))
-            for phrase in ("同端", "同一端", "同一工具", "整组派发", "prefer_same_tool", "prefer_group_dispatch"):
+            for phrase in ("prefer_same_tool", "prefer_group_dispatch"):
                 self.assertNotIn(phrase, guide)

@@ -18,17 +18,36 @@ ROLE_ALIASES = {
     "planner": ("方案规划", "规划者"),
     "deputy": ("独立评审", "副手"),
     "secretary": ("任务协调", "秘书"),
-    "frontend": ("界面与文稿", "前端和文字"),
+    "frontend": ("界面与文稿", "前端和文字", "前端文档"),
     "hard": ("复杂问题处理", "难任务"),
     "ordinary": ("常规任务", "普通任务"),
-    "mechanical": ("批量处理", "机械活"),
+    "mechanical": ("批量处理", "机械活", "机械工作"),
 }
-BUILTIN_ROLES = set(ROLE_ALIASES)
+BUILTIN_ROLES = {"lead", "ordinary", "frontend", "mechanical"}
 ROLE_SELECTION_MARKER = "<!-- role-selection -->"
-PREFERENCES = {
-    "prefer_same_tool": "条件允许时，优先让负责协调的智能体与执行者使用同一工具，必要时可以跨工具协作。",
-    "prefer_group_dispatch": "有协作依赖时，优先把已确定的整组分工交给负责协调的智能体启动，无法成组时可分别派发。",
+# Older profiles stored these lines outside the role's editable instructions.
+_LEGACY_PARAGRAPHS = {
+    "prefer_same_tool": "优先让协调者与执行者使用同一工具，必要时可跨工具协作。",
+    "prefer_group_dispatch": "主智能体优先将整组分工交给协调者统一启动，无法成组时可分别派发。",
 }
+
+
+def upgrade_role(role):
+    """Fold obsolete preferences into the guide once, without mutating the source."""
+    if "coordination" not in role:
+        return role
+    updated = dict(role)
+    prefs = updated.pop("coordination")
+    _check(role["id"] == "secretary" and isinstance(prefs, dict)
+           and prefs.keys() <= _LEGACY_PARAGRAPHS.keys() and all(type(v) is bool for v in prefs.values()),
+           "Invalid legacy role preferences")
+    guide = updated.get("guide", "")
+    for key, line in _LEGACY_PARAGRAPHS.items():
+        if prefs.get(key) and line not in guide:
+            guide = guide.rstrip() + "\n\n" + line if guide else line
+    if guide:
+        updated["guide"] = guide
+    return updated
 
 
 def _enabled_roles(settings):
@@ -43,8 +62,11 @@ def _descriptions(settings):
 def guide_markdown(role_id, settings=None):
     """Read the configured role's raw Markdown, falling back to its bundled guide."""
     for role in (settings or {}).get("roles", ()):
-        if role["id"] == role_id and "guide" in role:
-            return role["guide"]
+        if role["id"] == role_id:
+            role = upgrade_role(role)
+            if "guide" in role:
+                return role["guide"]
+            break
     if role_id not in BUILTIN_ROLES:
         return ""
     return (ROLE_DIR / f"{role_id}.md").read_text(encoding="utf-8")
@@ -124,10 +146,7 @@ def _validate(settings):
             _check(role["id"] == "lead" and role["transfer_mode"] in ("auto", "ask", "off"),
                    "Only the lead can set transfer_mode to auto, ask or off")
         if "coordination" in role:
-            prefs = role["coordination"]
-            _check(role["id"] == "secretary" and isinstance(prefs, dict)
-                   and prefs.keys() <= PREFERENCES.keys() and all(type(v) is bool for v in prefs.values()),
-                   "Secretary coordination preferences must be boolean prefer_same_tool or prefer_group_dispatch")
+            upgrade_role(role)
         _check(role.get("pick", "order") in ("order", "spare") and role.get("fallback", "ask") in ("lead", "ask")
                and isinstance(role.get("models"), list) and role["models"], f"Invalid role: {role['id']}")
         for item in role["models"]:
@@ -151,16 +170,14 @@ def import_settings(records: Records, filename):
                           "ask_first": source.get("ask_first", "")})
     with platform.bookkeeping_lease(records.home / "config.lock"):
         config = records.config()
-        # A legacy model list omits local guides, enablement and secretary policy.
+        # Older model lists may omit guides, enablement and the lead transfer policy.
         previous = {r["id"]: r for r in config.get("dispatch", {}).get("roles", [])}
         for role in settings["roles"]:
-            prior = previous.get(role["id"], {})
+            prior = upgrade_role(previous.get(role["id"], {}))
             for key in ("guide", "enabled", "transfer_mode"):
                 if key in prior:
                     role.setdefault(key, prior[key])
-            if role["id"] == "secretary" and "coordination" in prior and "coordination" not in role:
-                role["coordination"] = prior["coordination"]
-                role["what"] = prior.get("what", role.get("what", ""))
+        settings["roles"] = [upgrade_role(role) for role in settings["roles"]]
         config["dispatch"] = _validate(settings)
         write_json(records.home / "config.json", config)
     return {"home": str(records.home), "roles": [role["id"] for role in settings["roles"]]}
@@ -169,22 +186,29 @@ def import_settings(records: Records, filename):
 def _model(item, names):
     if item["tool"] == "claude":
         return item.get("model") or item["family"]
+    # Match on normalized text, then pass the provider's original ID to its CLI.
     if "model" in item:
-        return item["model"] if item["model"] in names else None
-    matches = (name for name in names if item["family"] in name.split("-") and
-               (item["tool"] != "agy" or name.endswith("-" + item.get("effort", ""))))
+        target = item["model"]
+        if target in names:
+            return target
+        return next((name for name in names if name.casefold() == target.casefold()), None)
+    fragment = item["family"].casefold()
+    suffix = "-" + item.get("effort", "").casefold() if item["tool"] == "agy" else ""
+    matches = (name for name in names if fragment in name.casefold() and name.casefold().endswith(suffix))
     # Numeric order: version 6.10 follows 6.9.
-    return max(matches, key=lambda name: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", name)],
+    return max(matches, key=lambda name: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", name.casefold())],
                default=None)
 
 
 def _disabled(tool_settings, model):
-    return any(name == model or name in model.split("-") for name in tool_settings.get("models_off", []))
+    folded = model.casefold()
+    keys = {folded, *folded.split("-")}
+    return any(name.casefold() in keys for name in tool_settings.get("models_off", []))
 
 
 def _pool(tool, model):
     if tool == "agy":
-        return "gemini" if model.startswith("gemini") else "3p"
+        return "gemini" if model.casefold().startswith("gemini") else "3p"
     return tool
 
 
@@ -270,18 +294,7 @@ def _choose(settings, role, inputs, now, excluded=None, *, excluded_pools=()):
 
 
 def _role_info(role):
-    info = {"id": role["id"], "name": role.get("name", role["id"])}
-    if "coordination" in role:
-        info["coordination"] = role["coordination"]
-        advice = coordination_advice(role)
-        if advice:
-            info["dispatch_advice"] = advice
-    return info
-
-
-def coordination_advice(role):
-    prefs = role.get("coordination", {})
-    return "".join(text for key, text in PREFERENCES.items() if prefs.get(key))
+    return {"id": role["id"], "name": role.get("name", role["id"])}
 
 
 def summaries(config):

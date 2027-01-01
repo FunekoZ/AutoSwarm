@@ -10,7 +10,9 @@
 
 保存规则后，下次派发同类任务时，主智能体会按角色选用你指定的模型。你也可以给同一角色配置备用模型，在首选模型额度不足时接手。
 
-![「界面与文稿」角色优先用 Gemini，备选为主智能体所在的工具](docs/assets/personal/roles-zh.png)
+![常规任务默认按 Astra、Sol、Neon 排序，可从候选框选择 Gemini 系列](docs/assets/personal/roles-zh.png)
+
+子智能体默认依次尝试 **Astra → Sol → Neon**，推理强度均为 `xhigh`。在候选框输入 `neo` 就能找到 Neon，大小写不限。外部工具需先在[派发配置](desktop/README.zh-CN.md#接入自己的订阅)中启用。
 
 ## 按额度选人
 

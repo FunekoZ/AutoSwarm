@@ -119,13 +119,13 @@ class SkillStatusTests(unittest.TestCase):
     def test_skill_refresh_detects_policy_only_changes(self):
         install(self.records, "codex", discover_agents=False)
         skill = Path(skills.host_status("codex")["path"])
-        guide = skill / "scripts/runtime/autoswarm/assets/references/roles/deputy.md"
+        guide = skill / "scripts/runtime/autoswarm/assets/references/roles/ordinary.md"
         expected = guide.read_bytes()
         guide.write_text("Old rules", encoding="utf-8")
         self.assertTrue(skills.outdated(skill))
         skills.refresh(self.records, "codex")
         self.assertEqual(guide.read_bytes(), expected)
-        self.assertEqual((skill / "references/roles/deputy.md").read_bytes(), expected)
+        self.assertEqual((skill / "references/roles/ordinary.md").read_bytes(), expected)
         self.assertFalse(skills.outdated(skill))
 
     def test_an_outdated_copy_is_refreshed_and_keeps_its_launcher(self):

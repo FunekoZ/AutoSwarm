@@ -24,6 +24,8 @@ else:
 
 FIXTURE = Path(__file__).parent.resolve() / "fixtures/provider.py"
 ROLE_GUIDES = Path(cli.__file__).with_name("assets") / "references/roles"
+DEPUTY_GUIDE = "## deputy Review\n\nCheck the strongest counterexample."
+SECRETARY_GUIDE = "## secretary 协调\n\n优先使用同一工具。\n\n按分工整组派发。"
 
 
 def guide_section(role_id):
@@ -58,8 +60,7 @@ class DispatchCliTests(unittest.TestCase):
                      "models": [{"tool": "codex", "family": "sol", "effort": "high"}],
                      "pick": "order", "fallback": "ask"},
                     {"id": "secretary", "name": "Secretary", "what": "Coordinate the assignment.",
-                     "models": [{"tool": "lead"}], "pick": "order", "fallback": "lead",
-                     "coordination": {"prefer_same_tool": True, "prefer_group_dispatch": True}},
+                     "models": [{"tool": "lead"}], "pick": "order", "fallback": "lead", "guide": SECRETARY_GUIDE},
                 ],
             },
         }
@@ -97,7 +98,7 @@ class DispatchCliTests(unittest.TestCase):
                 for event in events if event.get("method") == "turn/start"]
 
     def test_role_lookup_returns_the_mechanism_without_querying_providers(self):
-        self.add_role("deputy", "副手")
+        self.add_role("deputy", "副手", guide=DEPUTY_GUIDE)
         self.add_role("lead", "主智能体")
         self.add_role("custom", "Custom")
         with patch("autoswarm.dispatch_inputs.read") as read:
@@ -105,19 +106,20 @@ class DispatchCliTests(unittest.TestCase):
                 with self.subTest(lookup=lookup):
                     role = self.dispatch("roles", "--role", lookup)
                     self.assertEqual((role["id"], role["name"]), ("deputy", "副手"))
-                    self.assertEqual(role["instructions"].strip(), guide_section("deputy"))
+                    self.assertEqual(role["instructions"], DEPUTY_GUIDE)
             lead = self.dispatch("roles", "--role", "lead")
             self.assertEqual(lead["instructions"], self.dispatch("roles")["instructions"])
             secretary = self.dispatch("roles", "--role", "secretary")
-            self.assertEqual(secretary["instructions"].strip(), guide_section("secretary"))
-            self.assertEqual(secretary["coordination"], {"prefer_same_tool": True, "prefer_group_dispatch": True})
+            self.assertEqual(secretary["instructions"], SECRETARY_GUIDE)
+            self.assertNotIn("coordination", secretary)
+            self.assertNotIn("dispatch_advice", secretary)
             custom = self.dispatch("roles", "--role", "custom")
             self.assertFalse(custom.get("instructions"))
         read.assert_not_called()
         self.assert_no_call()
 
     def test_deputy_receives_own_mechanism_once_and_resume_keeps_role(self):
-        deputy = self.add_role("deputy", "副手")
+        deputy = self.add_role("deputy", "副手", guide=DEPUTY_GUIDE)
         with patch("autoswarm.dispatch_inputs.read", return_value=snapshot(53)):
             call = self.run_role("deputy")
         call_id = call["call_id"]
@@ -131,8 +133,8 @@ class DispatchCliTests(unittest.TestCase):
         self.assertEqual(self.dispatch("inspect", resumed["call_id"])["role"], "deputy")
 
         prompt, follow_up = self.native_prompts()
-        for required in ("role assignment", guide_section("deputy"), "独立判断", "复用与换人", "验证与裁决"):
-            self.assertIn(required, prompt)
+        self.assertIn("role assignment", prompt)
+        self.assertEqual(prompt.count(DEPUTY_GUIDE), 1)
         self.assertEqual(re.findall(r"(?m)^## (\w+) ", prompt), ["deputy"])
         self.assertNotIn(deputy["what"], prompt)
         self.assertNotIn(self.config["dispatch"]["ask_first"], prompt)
@@ -191,29 +193,40 @@ class DispatchCliTests(unittest.TestCase):
 
     def test_same_host_returns_role_mechanism_without_dispatch(self):
         with patch("autoswarm.dispatch_inputs.read") as read:
+            preview = self.dispatch("preview", "--role", "secretary")
             choice = self.run_role("secretary")
         read.assert_not_called()
         self.assertEqual(choice["decision"], "lead")
-        self.assertEqual(choice["instructions"].strip(), guide_section("secretary"))
-        self.assertTrue(choice["coordination"]["prefer_group_dispatch"])
-        self.assertIn("整组", choice["dispatch_advice"])
+        self.assertNotIn("coordination", preview)
+        self.assertNotIn("dispatch_advice", preview)
+        self.assertNotIn("instructions", preview)
+        guide = choice.pop("instructions").strip()
+        self.assertEqual(choice, preview)
+        self.assertEqual(guide, SECRETARY_GUIDE)
+        self.assertNotIn(self.config["dispatch"]["roles"][1]["what"], guide)
         self.assertNotIn("call_id", choice)
         self.assert_no_call()
 
-    def test_external_secretary_receives_only_enabled_preferences_separately(self):
+    def test_external_secretary_receives_coordination_in_guide_only_once(self):
         secretary = self.config["dispatch"]["roles"][1]
         secretary["models"] = self.config["dispatch"]["roles"][0]["models"]
-        secretary["coordination"]["prefer_same_tool"] = False
-        write_json(self.config_path, self.config)
-        with patch("autoswarm.dispatch_inputs.read", return_value=snapshot(53)):
-            call = self.run_role("secretary")
-            self.dispatch("wait", call["call_id"], "--call-events-only")
-        prompt, = self.native_prompts()
-        task, advice = prompt.split("[AutoSwarm dispatch preferences]")
-        self.assertIn(guide_section("secretary"), task)
-        self.assertNotIn("整组", task)
-        self.assertIn("整组", advice)
-        self.assertNotIn("同一工具", advice)
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                if legacy:
+                    secretary.update(guide="Track assigned work.", coordination={"prefer_group_dispatch": True})
+                write_json(self.config_path, self.config)
+                guide = self.dispatch("roles", "--role", "secretary")["instructions"].strip()
+                with patch("autoswarm.dispatch_inputs.read", return_value=snapshot(53)):
+                    call = self.run_role("secretary")
+                result, = self.dispatch("wait", call["call_id"], "--call-events-only")
+                self.assertEqual(result["outcome"], "completed", result)
+                prompt = self.native_prompts()[-1]
+                self.assertIn(secretary["guide"], guide)
+                self.assertEqual(prompt.count(guide), 1)
+                self.assertEqual(prompt.count("同一工具"), 0 if legacy else 1)
+                self.assertEqual(sum("整组" in line for line in prompt.splitlines()), 1)
+                self.assertNotIn("[AutoSwarm dispatch preferences]", prompt)
+                self.assertNotIn(secretary["what"], prompt)
 
     def test_roles_renders_current_selection_in_lead_guide_without_querying_providers(self):
         settings = self.config["dispatch"]
@@ -231,6 +244,8 @@ class DispatchCliTests(unittest.TestCase):
                     self.assertIn(role["what"], selection)
                     self.assertEqual(guide.count(role["what"]), 1)
             self.assertNotIn("<!-- role-selection -->", guide)
+            self.assertNotIn("同一工具", guide)
+            self.assertNotIn("整组", guide)
             self.assertEqual(report["ask_first"], settings["ask_first"])
             self.assertEqual(report["roles"], [{key: role[key] for key in ("id", "name")}
                                               for role in settings["roles"]])
@@ -263,18 +278,22 @@ class DispatchCliTests(unittest.TestCase):
 
     def test_installed_skill_launcher_reads_only_requested_role_guide(self):
         roles = self.config["dispatch"]["roles"]
-        roles[:] = [roles[1], {"id": "deputy", "name": "副手", "what": "Check a disputed decision.",
+        roles[:] = [roles[1], {"id": "mechanical", "name": "机械工作", "what": "Apply fixed transformations.",
                               "models": [{"tool": "lead"}]}]
         write_json(self.config_path, self.config)
         skill = self.dispatch("setup", "--host", "codex", "--skill-dir", str(self.root / "installed skill"), "--no-agents")
         installed = Path(skill["skill"])
         guides = installed / "references/roles"
-        for role in ("lead", "planner", "deputy", "secretary", "frontend", "hard", "ordinary", "mechanical"):
+        builtins = {"lead", "ordinary", "frontend", "mechanical"}
+        runtime_guides = installed / "scripts/runtime/autoswarm/assets/references/roles"
+        for directory in (guides, runtime_guides):
+            self.assertEqual({path.stem for path in directory.glob("*.md")}, builtins)
+        for role in builtins:
             guide = (guides / f"{role}.md").read_text(encoding="utf-8").strip()
             self.assertEqual(guide, guide_section(role))
             self.assertEqual(re.findall(r"(?m)^## (\w+) ", guide), [role])
-        (guides / "deputy.md").unlink()
-        (installed / "scripts/runtime/autoswarm/assets/references/roles/deputy.md").unlink()
+        (guides / "mechanical.md").unlink()
+        (runtime_guides / "mechanical.md").unlink()
 
         python, *launcher = skill["launcher"]
         # Isolated Python imports the installed runtime without the checkout's PYTHONPATH.
@@ -296,7 +315,7 @@ class DispatchCliTests(unittest.TestCase):
         self.assertEqual(revised, lead.replace(previous, updated))
         self.assertNotIn(previous, revised)
         self.assertEqual(revised.count(updated), 1)
-        self.assertEqual(installed_guide("--role", "secretary"), guide_section("secretary"))
+        self.assertEqual(installed_guide("--role", "secretary"), SECRETARY_GUIDE)
         self.assert_no_call()
 
     def test_lead_and_desk_assistant_handoff_deliver_rules_only_to_the_main(self):

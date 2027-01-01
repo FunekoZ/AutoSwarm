@@ -14,8 +14,10 @@ def register(commands) -> None:
     desk_commands = desk.add_subparsers(dest="desk_command", required=True)
     desk_commands.add_parser("init", help="Initialize or restore the stable Desk controller")
     desk_commands.add_parser("quota", help="Read subscription limits and recent local token usage")
-    item = desk_commands.add_parser("dispatch", help="Read dispatch preferences or save edits from stdin")
-    item.add_argument("--save", action="store_true")
+    item = desk_commands.add_parser("dispatch", help="Read dispatch preferences, list models or save edits from stdin")
+    action = item.add_mutually_exclusive_group()
+    action.add_argument("--save", action="store_true")
+    action.add_argument("--models", choices=("codex", "agy", "claude"), help="List native models without checking quota")
     desk_commands.add_parser("workspaces", help="List saved local projects from supported agents (read-only)")
     item = desk_commands.add_parser("status", help="Read the assistant binding without changing records")
     item.add_argument("--agent", help="The assistant conversation on this agent (default: the latest)")
@@ -61,6 +63,9 @@ def dispatch(args, records, prompt_from):
         from .quota import overview
         return overview(records)
     if args.desk_command == "dispatch":
+        if args.models:
+            from ..dispatch_inputs import model_choices
+            return model_choices(records.config(), args.models)
         from . import dispatch_settings
         if args.save:
             return dispatch_settings.save(records, json.load(sys.stdin))

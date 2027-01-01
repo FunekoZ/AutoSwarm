@@ -177,12 +177,6 @@ class Native:
         elif guide:
             text += ("\n\n[AutoSwarm worker]\n你是下列角色的执行者。只执行委托范围内属于自己的职责。"
                      "由主智能体负责的选择、授权和验收仍交给主智能体。\n" + guide + "\n[/AutoSwarm worker]")
-            if role == "secretary":
-                from .dispatch import coordination_advice
-                current = next((r for r in settings["roles"] if r["id"] == role), {})
-                advice = coordination_advice(current)
-                if advice:
-                    text += "\n[AutoSwarm dispatch preferences]\n" + advice + "\n[/AutoSwarm dispatch preferences]"
         # A mentioned Skill is loaded the native way, as if the user had typed the mention:
         # Codex takes a skill input item, agents that list skills among their commands run it
         # as one (skills.MENTIONS); the others are told where the Skill is.

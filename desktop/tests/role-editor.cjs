@@ -141,6 +141,10 @@ let app;
     const customIndex = initial.roles.length;
     await edit('add-role').click();
     await role(customIndex).click();
+    const defaultModels = defaults.find(role => role.id === 'ordinary').models;
+    assert.deepEqual(await modelOrder(), defaultModels.map(row => [row.tool, row.priority]));
+    assert.deepEqual(await editor.locator('[data-key="name"]').evaluateAll(fields => fields.map(e => e.value)), ['astra','sol','neon']);
+    assert.deepEqual(await editor.locator('[data-key="effort"]').evaluateAll(fields => fields.map(e => e.value)), ['xhigh','xhigh','xhigh']);
     await field('name').fill(newName);
     await field('what').fill(what);
     await edit('detail').click();
@@ -154,6 +158,7 @@ let app;
     assert.deepEqual(ids(readDispatch().roles), [...initialIds, id]);
     assert.equal(added.what, what);
     assert.equal(added.guide, guide);
+    assert.deepEqual(added.models, defaultModels);
     assert.deepEqual(summary(), [
       ...initial.roles.map(({ id, name, what }) => ({ id, name, what })), { id, name, what }
     ]);

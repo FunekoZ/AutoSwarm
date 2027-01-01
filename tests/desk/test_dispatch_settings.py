@@ -21,6 +21,11 @@ except ImportError:
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/provider.py"
 CUSTOM_ID = "custom_a2b974a8774d489d822615682fd0b7cf"
+DEFAULT_WORKER_MODELS = [
+    {"tool": "codex", "family": "astra", "effort": "xhigh", "priority": 1},
+    {"tool": "codex", "family": "sol", "effort": "xhigh", "priority": 2},
+    {"tool": "agy", "family": "neon", "effort": "xhigh", "priority": 3},
+]
 
 
 class DeskDispatchSettingsTests(unittest.TestCase):
@@ -92,7 +97,10 @@ class DeskDispatchSettingsTests(unittest.TestCase):
         role["models"][0]["priority"] = 2
         role["models"][1]["effort"] = "high"
         role["models"].append({"tool": "lead", "priority": 1})
-        state["settings"]["roles"][2]["coordination"] = {"prefer_same_tool": False, "prefer_group_dispatch": True}
+        self.assertNotIn("coordination", state["settings"]["roles"][2])
+        self.assertIn("同一工具", state["guides"]["secretary"])
+        self.assertNotIn("整组", state["guides"]["secretary"])
+        state["guides"]["secretary"] = "Collect progress and send one report."
         state["settings"]["ask_first"] = "Ask before sending"
         state["settings"]["limits"]["codex"]["stop_weekly"] = 8
         state["guides"]["ordinary"] = "# Local ordinary guide\n"
@@ -111,7 +119,9 @@ class DeskDispatchSettingsTests(unittest.TestCase):
         self.assertEqual([row.get("extra") for row in worker["models"]], [5, 4, None])
         self.assertEqual(worker["guide"], state["guides"]["ordinary"])
         self.assertNotIn("guide", value["roles"][0])
-        self.assertEqual(value["roles"][2]["coordination"], state["settings"]["roles"][2]["coordination"])
+        self.assertNotIn("coordination", value["roles"][2])
+        self.assertEqual(value["roles"][2]["guide"], state["guides"]["secretary"])
+        self.assertEqual(dispatch.role_guide(saved, "secretary")["instructions"], state["guides"]["secretary"])
         with self.assertRaisesRegex(SwarmError, "changed") as stale:
             dispatch_settings.save(self.records, previous)
         self.assertEqual(stale.exception.code, "dispatch_settings_conflict")
@@ -198,7 +208,52 @@ class DeskDispatchSettingsTests(unittest.TestCase):
 
     def test_packaged_defaults_match_the_documented_example(self):
         example = Path(__file__).resolve().parents[2] / "docs/examples/dispatch.json"
-        self.assertEqual(read_json(dispatch_settings.DEFAULTS_PATH), read_json(example))
+        defaults = read_json(dispatch_settings.DEFAULTS_PATH)
+        self.assertEqual(defaults, read_json(example))
+        self.assertFalse(any(tool["enabled"] for tool in defaults["tools"].values()))
+        self.assertEqual([(r["id"], r["name"]) for r in defaults["roles"]],
+                         [("lead", "主智能体"), ("ordinary", "常规任务"), ("frontend", "前端文档"), ("mechanical", "机械工作")])
+        self.assertEqual({p.stem for p in dispatch.ROLE_DIR.glob("*.md")}, dispatch.BUILTIN_ROLES)
+        for role in defaults["roles"]:
+            with self.subTest(role=role["id"]):
+                self.assertEqual(role["fallback"], "lead")
+                expected = [{"tool": "lead", "priority": 1}] if role["id"] == "lead" else DEFAULT_WORKER_MODELS
+                self.assertEqual(role["models"], expected)
+
+    def test_default_preview_selects_latest_version_within_each_family_in_order(self):
+        defaults = read_json(dispatch_settings.DEFAULTS_PATH)
+        for tool in ("codex", "agy"):
+            defaults["tools"][tool].update(enabled=True, billing="plan")
+        astra = ["gpt-6.9-astra", "gpt-6.10-astra"]
+        sol = ["gpt-7.10-sol", "gpt-7.9-sol"]
+        neon = ["gemini-4.9-neon-xhigh", "gemini-4.10-neon-xhigh"]
+        other = ["gemini-5-neon-high", "gemini-6-pro-xhigh"]
+        inputs = {
+            "codex": {"pools": {"codex": {"five_hour": {"left": 50}}}},
+            "agy": {"pools": {"gemini": {"five_hour": {"left": 50}}}},
+        }
+        cases = [
+            (astra + sol, neon + other, astra[1]),
+            (sol, neon + other, sol[0]),
+            ([], neon + other, neon[1]),
+            ([], other, None),
+        ]
+        with patch("autoswarm.dispatch_inputs.read", return_value=inputs):
+            for codex, agy, expected in cases:
+                with self.subTest(expected=expected):
+                    inputs["codex"]["models"] = codex
+                    inputs["agy"]["models"] = agy
+                    result = dispatch.preview({"dispatch": defaults}, "ordinary")
+                    selected = [row["model"] for row in result["candidates"] if row["selected"]]
+                    self.assertEqual(selected, [expected] if expected else [])
+                    self.assertEqual(result["decision"], "external" if expected else "lead")
+
+    def test_default_restoration_without_any_tools_uses_lead(self):
+        lead = {"id": "lead", "models": [{"tool": "lead"}]}
+        write_json(self.path, {"dispatch": {"tools": {}, "roles": [lead]}})
+        state = dispatch_settings.load(self.records)
+        for role in state["defaults"]["roles"]:
+            self.assertEqual(role["models"], [{"tool": "lead", "priority": 1}], role["id"])
 
     def test_default_restoration_is_scoped_and_handles_missing_tools(self):
         config = self.records.config()
@@ -211,15 +266,14 @@ class DeskDispatchSettingsTests(unittest.TestCase):
         defaults = state["defaults"]
         default_roles = {role["id"]: role for role in defaults["roles"]}
         self.assertEqual(set(default_roles), dispatch.BUILTIN_ROLES)
-        self.assertEqual(default_roles["deputy"]["models"], [{"tool": "lead", "priority": 1}])
-        self.assertIn("codex", {model["tool"] for model in default_roles["ordinary"]["models"]})
-        self.assertNotIn("agy", {model["tool"] for model in default_roles["frontend"]["models"]})
+        for role_id in dispatch.BUILTIN_ROLES - {"lead"}:
+            self.assertEqual(default_roles[role_id]["models"], DEFAULT_WORKER_MODELS[:2], role_id)
         self.assertEqual(defaults["guides"]["ordinary"], dispatch.guide_markdown("ordinary"))
         self.assertEqual(state["guides"]["ordinary"], "# Local override")
 
         roles = state["settings"]["roles"]
         roles[1] = default_roles["ordinary"]
-        roles.append(default_roles["deputy"])
+        roles.append(default_roles["frontend"])
         fresh = dispatch_settings.save(self.records, {"revision": state["revision"], "settings": {"roles": roles},
                                                       "guides": {"ordinary": defaults["guides"]["ordinary"]}})
         saved = self.records.config()["dispatch"]
@@ -228,7 +282,9 @@ class DeskDispatchSettingsTests(unittest.TestCase):
         self.assertEqual(saved["roles"][1]["extra"], 3)
         self.assertNotIn("guide", saved["roles"][1])
         self.assertEqual(saved["roles"][0], policy["roles"][0])
-        self.assertEqual(saved["roles"][2:4], policy["roles"][2:4])
+        self.assertNotIn("coordination", saved["roles"][2])
+        self.assertEqual(saved["roles"][2]["guide"], state["guides"]["secretary"])
+        self.assertEqual(saved["roles"][3], policy["roles"][3])
         for key in ("tools", "limits", "ask_first", "extra_setting"):
             self.assertEqual(saved[key], policy[key])
 
@@ -315,7 +371,8 @@ class DeskDispatchSettingsTests(unittest.TestCase):
         self.assertEqual(reset["guides"]["lead"], dispatch.guide_markdown("lead"))
         self.assertEqual(reset["guides"]["ordinary"], dispatch.guide_markdown("ordinary"))
         for saved in self.records.config()["dispatch"]["roles"]:
-            self.assertNotIn("guide", saved)
+            if saved["id"] in dispatch.BUILTIN_ROLES:
+                self.assertNotIn("guide", saved)
 
     def test_revision_cannot_be_reused_in_another_record_home(self):
         other = Records(self.root / "separate")

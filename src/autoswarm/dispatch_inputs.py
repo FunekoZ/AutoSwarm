@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -97,18 +98,32 @@ def _codex_pool(reply):
     return {"codex": _pool(slots, time.time())} if slots else {}
 
 
+def _choice(model, label, efforts):
+    choice = {"id": model, "efforts": _model_ids(efforts)}
+    if isinstance(label, str) and label.isprintable() and label:
+        choice["label"] = label
+    return choice
+
+
 def _codex_models(lines):
-    ids, seen = [], set()
+    listed, seen = {}, set()
     params = {"includeHidden": False}
     for request_id in range(3, 13):
         page = models._rpc(lines, request_id, "model/list", params)
         if not isinstance(page, dict) or not isinstance(page.get("data"), list):
             break
-        ids.extend(item.get("model") or item.get("id") for item in page["data"]
-                   if isinstance(item, dict) and not item.get("hidden"))
+        for item in page["data"]:
+            if not isinstance(item, dict) or item.get("hidden"):
+                continue
+            model = item.get("model") or item.get("id")
+            if not isinstance(model, str) or not MODEL_ID.fullmatch(model) or model in listed:
+                continue
+            levels = item.get("supportedReasoningEfforts")
+            efforts = [e.get("reasoningEffort") for e in levels if isinstance(e, dict)] if isinstance(levels, list) else []
+            listed[model] = _choice(model, item.get("displayName"), efforts)
         cursor = page.get("nextCursor")
         if cursor is None:
-            return _model_ids(ids)
+            return list(listed.values())
         if not isinstance(cursor, str) or not cursor or cursor in seen:
             break
         seen.add(cursor)
@@ -116,11 +131,17 @@ def _codex_models(lines):
     raise SwarmError("dispatch_probe_failed", "Codex model listing did not finish")
 
 
-def _codex(command):
-    ids, pools, errors = [], {}, []
+@contextmanager
+def _codex_server(command):
     with _ProbeLines([*command, "app-server"], timeout=CODEX_TIMEOUT) as lines:
         models._rpc(lines, 1, "initialize", {"clientInfo": {"name": "autoswarm-dispatch", "version": "1"}})
         lines.send({"method": "initialized"})
+        yield lines
+
+
+def _codex(command):
+    ids, pools, errors = [], {}, []
+    with _codex_server(command) as lines:
         try:
             pools = _codex_pool(models._rpc(lines, 2, "account/rateLimits/read", None))
         except PROBE_ERRORS:
@@ -128,7 +149,7 @@ def _codex(command):
         if not pools:
             errors.append("Codex subscription quota unavailable")
         try:
-            ids = _codex_models(lines)
+            ids = [item["id"] for item in _codex_models(lines)]
         except PROBE_ERRORS:
             pass
         if not ids:
@@ -191,11 +212,15 @@ def _agy_pools(payload):
     return {pool: _pool(slots, now) for pool, slots in pools.items()}
 
 
+def _agy_models(command):
+    lines = _capture(command, "models").splitlines()
+    return _model_ids(line.split("\t", 1)[0].strip() for line in lines if "\t" in line)
+
+
 def _agy(command):
     ids, pools, errors = [], {}, []
     try:
-        lines = _capture(command, "models").splitlines()
-        ids = _model_ids(line.split("\t", 1)[0].strip() for line in lines if "\t" in line)
+        ids = _agy_models(command)
     except PROBE_ERRORS:
         pass
     if not ids:
@@ -244,6 +269,27 @@ def _claude(_command):
 
 
 READERS = {"codex": _codex, "agy": _agy, "claude": _claude}
+
+
+def model_choices(config: dict, tool: str) -> dict:
+    """Explicit Desk lookup, independent of dispatch enablement, quota and billing."""
+    try:
+        if tool == "agy":
+            # Dispatch uses the full model ID, including any effort suffix.
+            return {"models": [{"id": model} for model in _agy_models(providers.command_for(tool, config))]}
+        if tool == "codex":
+            with _codex_server(providers.command_for(tool, config)) as lines:
+                return {"models": _codex_models(lines)}
+        if tool == "claude":
+            catalog = models.catalog(config, tool)
+            listed = [_choice(item["id"], item["label"], item["efforts"]) for item in catalog["models"]
+                      if MODEL_ID.fullmatch(item["id"])]
+            if listed:
+                return {"models": listed, "efforts": _model_ids(catalog["efforts"])}
+    except (*PROBE_ERRORS, AttributeError, TypeError, ValueError):
+        # Native failures can include stderr or local paths. Keep manual entry available.
+        pass
+    return {"models": []}
 
 
 def _read_tool(config, tool):

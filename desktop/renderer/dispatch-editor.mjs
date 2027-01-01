@@ -1,5 +1,6 @@
 import { t, language } from './i18n.mjs';
 import { bindOrdering, grip, moveRow } from './dispatch-order.mjs';
+import { bindModelPicker, combo } from './dispatch-picker.mjs';
 import { icon } from './icons.mjs';
 import { escape as h, pools, tools, reason } from './personal.mjs';
 
@@ -22,9 +23,9 @@ function roleMenu(roles, selected, editable) {
 }
 
 function models(role, settings) {
-  const available = {lead:t('同端'), ...Object.fromEntries(Object.keys(settings.tools).filter(key=>Object.hasOwn(tools,key)).map(key=>[key, tools[key]]))};
+  const available = {lead:t('与主智能体相同'), ...Object.fromEntries(Object.keys(settings.tools).filter(key=>Object.hasOwn(tools,key)).map(key=>[key, tools[key]]))};
   return `<div class="dp-between"><h3>${t('候选模型')}</h3><button class="small-button" data-edit="add">${icon('plus')}${t('添加候选')}</button></div>
-    <p>${t('数字小的优先。同级外派按周额度富余排序，同端保留原位。')}</p>
+    <p>${t('数字越小优先级越高，优先级相同时按周额度富余派发。')}</p>
     <div class="dp-candidates">
       ${candidates(role).map((row,i)=>{
         const type = Object.hasOwn(row,'model') ? 'model' : 'family', local = row.tool === 'lead';
@@ -37,19 +38,17 @@ function models(role, settings) {
           <label>${t('平台')}<select data-key="tool">${options({...available,[row.tool]:available[row.tool] || row.tool},row.tool)}</select></label>
           ${local ? `<span class="dp-local">${t('使用主智能体所在工具')}</span>` :
             `<label>${t('匹配方式')}<select data-key="kind">${options({family:alias?t('系列别名'):t('系列最新版'),model:t('指定型号')},type)}</select></label>
-            <label>${type === 'model' ? t('完整型号') : alias ? t('模型别名') : t('模型系列')}<input data-key="name" required value="${h(row[type])}" autocomplete="off" spellcheck="false" placeholder="${placeholder}"></label>`}
-          <label>${t('强度')}<input data-key="effort" value="${h(row.effort)}" list="dp-efforts" placeholder="${exactAgy?t('由型号决定'):t('默认')}" ${exactAgy?'disabled':''} ${row.tool==='agy' && !exactAgy?'required':''}></label>
+            <label>${type === 'model' ? t('完整型号') : alias ? t('模型别名') : t('模型系列')}${combo('name',row[type],placeholder,'required')}</label>`}
+          <label>${t('强度')}${combo('effort',row.effort,exactAgy?t('由型号决定'):t('默认'),exactAgy?'disabled':row.tool==='agy'?'required':'')}</label>
           <button data-edit="remove" class="icon-button" aria-label="${t('移除候选')}" ${role.models.length<2?'disabled':''}>${icon('trash')}</button>
         </div>`;
       }).join('')}
-    </div><datalist id="dp-efforts"><option>low</option><option>medium</option><option>high</option><option>xhigh</option><option>max</option></datalist>
+    </div>
     <label class="dp-fallback">${t('没有可用候选时')}<select data-field="fallback">${options({ask:t('先询问用户'),lead:t('交回主智能体')},role.fallback || 'ask')}</select></label>`;
 }
 
 function rolePane(role, draft, detail) {
   const {settings, guides} = draft;
-  const prefs = role.id==='secretary' ? `<div class="dp-prefs">${[['prefer_same_tool','优先与执行者同端'],['prefer_group_dispatch','优先整组派发']].map(([key,name])=>
-    `<label><input type="checkbox" data-pref="${key}" ${role.coordination?.[key]?'checked':''}>${t(name)}</label>`).join('')}</div>` : '';
   const transfer = role.id==='lead' ? `<div class="dp-transfer">
     <label>${t('接近额度停派线时')}<select data-field="transfer_mode">${options({
       auto:t('自行决定'), ask:t('每次问我'), off:t('不转移')
@@ -66,10 +65,10 @@ function rolePane(role, draft, detail) {
   </div>
     ${role.enabled===false?`<p class="dp-disabled">${t('此角色已停用，仍可编辑。')}</p>`:''}
     ${detail ? `<p>${t('Markdown 正文只在使用这个角色时读取。')} ${role.id==='lead'?t('保留 &lt;!-- role-selection --&gt;，这里会自动插入各角色的启用条件。'):''}</p>
-      <textarea class="dp-guide" data-field="guide" aria-label="${t('详细职责')}" spellcheck="false" ${builtin?'required':''}>${h(guide)}</textarea>
+      <textarea class="dp-guide" data-field="guide" placeholder="${t('写明接手后的执行步骤、权限和交付要求')}" aria-label="${t('详细职责')}" spellcheck="false" ${builtin?'required':''}>${h(guide)}</textarea>
       ${builtin ? `<button class="small-button" data-edit="reset">${t('恢复内置职责')}</button>` : ''}` :
-      `<label class="dp-label">${t('启用条件')}<textarea rows="3" data-field="what">${h(role.what)}</textarea></label>
-      ${prefs}${transfer}${models(role,settings)}`}`;
+      `<label class="dp-label">${t('启用条件')}<textarea rows="3" data-field="what" placeholder="${t('写明启用门槛和例外情况')}">${h(role.what)}</textarea></label>
+      ${transfer}${models(role,settings)}`}`;
 }
 function limitsPane(settings) {
   const rows = Object.keys(pools).filter(key => Object.hasOwn(settings.limits,key));
@@ -85,13 +84,14 @@ function previewPane(role, preview, dirty) {
     <p>${dirty?t('先保存修改，再预览选人。'):t('按已保存的规则查询当前候选和额度，不发送任务。')}</p>
     ${!preview?'':`<div class="dp-result"><strong>${preview.fallback?(preview.decision==='ask'?t('无可用候选，先询问用户'):t('无可用候选，交回主智能体')):t('当前派发顺序')}</strong>
       ${preview.candidates.map(c=>`<div class="${c.selected?'dp-chosen':''}"><span>${h(c.priority)}</span>
-        <b>${h(c.tool==='lead'?t('同端'):tools[c.tool] || c.tool)} ${h(c.model)} <small>${h(c.effort)}</small></b>
+        <b>${h(c.tool==='lead'?t('与主智能体相同'):tools[c.tool] || c.tool)} ${h(c.model)} <small>${h(c.effort)}</small></b>
         <span>${c.selected?t('首选'):c.reason?h(reason(c.reason)):t('备选')}</span></div>`).join('')}</div>`}`;
 }
 
 // Subagent settings and quota limits share the revision check, not a draft.
 export function createEditor(root, {limitsOnly = false, onSave} = {}) {
   let renderedLanguage;
+  const picker = limitsOnly ? null : bindModelPicker(root, tool=>call('models',tool));
   const clearDrag = bindOrdering(root, (kind, from, to) => {
     if (!draft || busy || pane!=='roles' || limitsOnly) return;
     const selected=activeRole(), roles=draft.settings.roles;
@@ -125,6 +125,7 @@ export function createEditor(root, {limitsOnly = false, onSave} = {}) {
     if(defaults) defaults.disabled=!!busy || !draft;
   }
   function draw(message='', error=false) {
+    picker?.close();
     renderedLanguage = language();
     const headings = limitsOnly ? '' : Object.entries(tabs).map(([key,label])=>`<button data-pane="${key}" aria-pressed="${pane===key}">${t(label)}</button>`).join('');
     let content = '';
@@ -154,6 +155,7 @@ export function createEditor(root, {limitsOnly = false, onSave} = {}) {
   }
   async function run(action) {
     if (busy) return;
+    if (action==='load') picker?.reset();
     const ticket = ++epoch;
     busy = action;
     controls(action==='preview'?t('正在查询候选…'):action==='save'?t('正在保存…'):t('正在读取…'));
@@ -178,7 +180,7 @@ export function createEditor(root, {limitsOnly = false, onSave} = {}) {
   const discard = () => !dirty() || window.confirm(t('放弃尚未保存的修改？'));
   const canLeave = () => busy !== 'save' && discard();
   function reset() {
-    clearDrag(); epoch++; draft=null; preview=null; busy=false;
+    picker?.reset(); clearDrag(); epoch++; draft=null; preview=null; busy=false;
     if (limitsOnly && root.open) root.close();
     root.replaceChildren();
   }
@@ -201,7 +203,6 @@ export function createEditor(root, {limitsOnly = false, onSave} = {}) {
     } else if (d.field==='ask_first') draft.settings.ask_first=el.value;
     else if (d.field==='guide') draft.guides[role.id]=el.value;
     else if (d.field==='what' || d.field==='fallback' || d.field==='transfer_mode') role[d.field]=el.value;
-    else if (d.pref) (role.coordination ??= {})[d.pref]=el.checked;
     else if (d.limit) draft.settings.limits[d.pool][d.limit]=el.value===''?null:Number(el.value);
     else if (d.key) {
       const row=role.models[Number(el.closest('[data-index]').dataset.index)];
@@ -244,7 +245,8 @@ export function createEditor(root, {limitsOnly = false, onSave} = {}) {
     const id='custom_'+crypto.randomUUID().replaceAll('-','');
     let name=t('新角色');
     for(let i=2;roles.some(r=>r.name===name);i++) name=t('新角色')+' '+i;
-    roles.push({id,name,what:'',enabled:true,pick:'order',fallback:'lead',models:[{tool:'lead',priority:1}]});
+    const template = draft.defaults.roles.find(role => role.id === 'ordinary');
+    roles.push({id,name,what:'',enabled:true,pick:'order',fallback:'lead',models:structuredClone(template.models)});
     draft.guides[id]='';
     index=roles.length-1; detail=false; preview=null;
     draw();

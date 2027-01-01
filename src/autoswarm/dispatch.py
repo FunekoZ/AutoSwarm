@@ -12,20 +12,19 @@ from .records import Records, SwarmError, write_json
 
 
 TOOLS = {"codex": "codex", "agy": "antigravity", "claude": "claude-code"}
-ROLE_GUIDE = Path(__file__).parent / "assets" / "references" / "roles.md"
+ROLE_DIR = Path(__file__).parent / "assets" / "references" / "roles"
+BUILTIN_ROLES = {"lead", "planner", "deputy", "secretary", "frontend", "hard", "ordinary", "mechanical"}
+PREFERENCES = {
+    "prefer_same_tool": "条件允许时优先让秘书与其协调的执行者使用同一工具，必要时可以跨工具协作。",
+    "prefer_group_dispatch": "有协作依赖时优先把已确定的整组分工交给秘书启动，无法成组时可分别派发。",
+}
 
 
 def instructions(role_id="lead"):
-    """The lead sees the full guide. A worker sees its own level-two section."""
-    guide = ROLE_GUIDE.read_text(encoding="utf-8")
-    if role_id == "lead":
-        return guide
-    # Match the stable ID, never the editable name or summary. An unrecognised
-    # custom role keeps its original task brief without borrowing another role.
-    for section in re.split(r"(?m)(?=^## )", guide):
-        if section.startswith("## ") and section.split(maxsplit=2)[1:2] == [role_id]:
-            return section.rstrip()
-    return ""
+    """Read only the requested role. Custom IDs never become file paths."""
+    if role_id not in BUILTIN_ROLES:
+        return ""
+    return (ROLE_DIR / f"{role_id}.md").read_text(encoding="utf-8")
 
 
 def _check(condition, message):
@@ -57,6 +56,11 @@ def _validate(settings):
         _check(isinstance(role, dict) and _text(role.get("id")) and role["id"] not in seen,
                "Each role needs a unique id")
         seen.add(role["id"])
+        if "coordination" in role:
+            prefs = role["coordination"]
+            _check(role["id"] == "secretary" and isinstance(prefs, dict)
+                   and prefs.keys() <= PREFERENCES.keys() and all(type(v) is bool for v in prefs.values()),
+                   "Secretary coordination preferences must be boolean prefer_same_tool or prefer_group_dispatch")
         _check(role.get("pick", "order") in ("order", "spare") and role.get("fallback", "ask") in ("lead", "ask")
                and isinstance(role.get("models"), list) and role["models"], f"Invalid role: {role['id']}")
         for item in role["models"]:
@@ -79,6 +83,15 @@ def import_settings(records: Records, filename):
     settings = _validate({"roles": source["roles"], "tools": tools, "limits": source.get("limits", {}),
                           "ask_first": source.get("ask_first", "")})
     config = records.config()
+    # The legacy workbench had only a prose description. Reimporting its model
+    # list must not replace a locally configured policy or revive that old text.
+    previous = next((r for r in config.get("dispatch", {}).get("roles", []) if r.get("id") == "secretary"), {})
+    if "coordination" in previous:
+        for role in settings["roles"]:
+            if role["id"] == "secretary" and "coordination" not in role:
+                role["coordination"] = previous["coordination"]
+                role["what"] = previous.get("what", role.get("what", ""))
+        _validate(settings)
     config["dispatch"] = settings
     write_json(records.home / "config.json", config)
     return {"home": str(records.home), "roles": [role["id"] for role in settings["roles"]]}
@@ -161,9 +174,24 @@ def _choose(settings, role, inputs, now):
         decision = "lead" if ranked[0]["tool"] == "lead" else "external"
     else:
         decision = role.get("fallback", "ask")
-    return {"id": role["id"], "name": role.get("name", role["id"]),
+    return {**_role_info(role),
             "decision": decision, "fallback": not ranked,
             "candidates": ranked + [row for row in rows if row["reason"]]}
+
+
+def _role_info(role):
+    info = {"id": role["id"], "name": role.get("name", role["id"])}
+    if "coordination" in role:
+        info["coordination"] = role["coordination"]
+        advice = coordination_advice(role)
+        if advice:
+            info["dispatch_advice"] = advice
+    return info
+
+
+def coordination_advice(role):
+    prefs = role.get("coordination", {})
+    return "".join(text for key, text in PREFERENCES.items() if prefs.get(key))
 
 
 def summaries(config):
@@ -184,24 +212,22 @@ def _find_role(settings, role_id):
 
 def role_guide(config, role_id):
     role = _find_role(_validate(config.get("dispatch")), role_id)
-    return {"id": role["id"], "name": role.get("name", role["id"]), "instructions": instructions(role["id"])}
+    return {**_role_info(role), "instructions": instructions(role["id"])}
 
 
 def preview(config, role_id=None):
     if role_id is None and "dispatch" not in config:
         return {"roles": [], "ask_first": ""}
     settings = _validate(config.get("dispatch"))
-    roles = settings["roles"] if role_id is None else [_find_role(settings, role_id)]
-    tools = {item["tool"] for role in roles for item in role["models"]}
+    if role_id is None:
+        return {"instructions": instructions("lead"), "ask_first": settings.get("ask_first", ""),
+                "roles": [{"id": r["id"], "name": r.get("name", r["id"])} for r in settings["roles"]]}
+    role = _find_role(settings, role_id)
+    tools = {item["tool"] for item in role["models"]}
     ready = [key for key, value in settings["tools"].items()
              if key in tools and key in TOOLS and value["enabled"] and value["billing"] == "plan"]
     inputs = dispatch_inputs.read(config, ready) if ready else {}
-    now = time.time()
-    results = [_choose(settings, role, inputs, now) for role in roles]
-    if role_id is not None:
-        return results[0]
-    return {"instructions": instructions(),
-            "ask_first": settings.get("ask_first", ""), "roles": results}
+    return _choose(settings, role, inputs, time.time())
 
 
 def check_named(config, task, *, allow_metered=False, allow_unknown=False):

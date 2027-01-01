@@ -53,11 +53,13 @@ https://github.com/user-attachments/assets/89a077a9-168e-441f-8aac-48de321aa968
 
 用 `autoswarm roles --summary` 快速查看角色名称和一句话简介。查看摘要不会查询模型或额度，修改简介也不会改变分工。
 
-主智能体在拆任务前执行 `autoswarm roles`，读取[八个角色的分工与验收规则](src/autoswarm/assets/references/roles.md)、需要用户确认的事项和当前候选。启用角色配置后，`run --role lead`、Desk 私人助理创建的主会话和在 Desk 中明确启用 AutoSwarm 的新主会话，会在首轮收到完整规则。
+每个角色各有一份[职责文件](src/autoswarm/assets/references/roles.md)。`autoswarm roles` 只返回主智能体的职责、确认事项和角色索引。启用角色配置后，`run --role lead`、Desk 私人助理创建的主会话和在 Desk 中明确启用 AutoSwarm 的新主会话，首轮只加载[主智能体职责](src/autoswarm/assets/references/roles/lead.md)和确认事项。
 
-同一份 `roles.md` 也给执行者提供职责。用 `autoswarm roles --role 副手` 可直接阅读互审机制，无需查询额度或启动任务。按角色外派时，执行者首轮只收到自己的章节和委托内容。主智能体另行交代与该任务有关的确认事项。续聊和消息唤醒保留角色，不重复附上规则。自定义角色没有对应章节时，由主智能体在委托中明确职责。
+需要互审时，用 `autoswarm roles --role 副手` 单独读取[副手职责](src/autoswarm/assets/references/roles/deputy.md)。所有 `roles` 查询均不访问模型目录或额度。用 `preview --role ID` 查看该角色的候选，实际派发时会复查。按角色外派时，执行者首轮只收到自己的职责和任务所需信息。续聊和消息唤醒保留角色，不重复附上规则。自定义角色没有对应文件时，由主智能体在委托中明确职责。
 
-修改机制只需编辑源码中的 `src/autoswarm/assets/references/roles.md`。二级标题的第一个词是角色 ID，显示名称可以修改。重新安装或刷新本地 Skill 后生效。独立运行不需要外部工作流文件。
+编辑 `src/autoswarm/assets/references/roles/<角色ID>.md` 后刷新本地 Skill。独立运行不依赖外部工作流文件。
+
+秘书的派发偏好保存在 `config.json` 的 `dispatch.roles` 中。找到 `id` 为 `secretary` 的对象，在其 `coordination` 中分别设置 `prefer_same_tool` 和 `prefer_group_dispatch`。前者为真时，优先让秘书与执行者使用同一工具。后者为真时，优先把已明确分工的协作任务整组交给秘书。两项都允许例外，设为假或省略表示不偏好。偏好由主智能体安排分工时采用，不改变候选权限、模型优先级和额度限制。`models` 中的 `{"tool":"lead"}` 单独表示使用主智能体所在工具的内置子智能体。
 
 以下命令使用同一个 AutoSwarm 数据目录。使用独立 Skill 时，把 `autoswarm` 换成它的启动命令。
 
@@ -69,7 +71,7 @@ autoswarm preview --role ordinary
 autoswarm run --role ordinary --input task.txt --background
 ```
 
-首次导入会将角色、确认规则、工具开关、计费方式、停用型号和额度界线写入本机 `config.json` 的 `dispatch`。再次导入会替换该部分，其他配置不变。原工作台无需运行。程序路径和登录环境沿用 AutoSwarm。预览不创建任务，实际派发重新检查，`resume` 仍沿用原会话。
+首次导入会将角色、确认规则、工具开关、计费方式、停用型号和额度界线写入本机 `config.json` 的 `dispatch`。再次导入会更新该部分。旧配置的秘书没有 `coordination` 时，保留本机已设置的秘书偏好和对应摘要。原工作台无需运行。程序路径和登录环境沿用 AutoSwarm。预览不创建任务，`resume` 仍沿用原会话。
 
 优先级数字越小越靠前。旧版 `order` 按配置顺序，`spare` 默认同级。同级外派候选按周剩余额度减去本周剩余时间的百分比排序，同端保留原位。任一已知窗口低于停派线即停，默认 1%。按量、未知或过期的候选不参与自动派发。只有用户明确批准后，才能用 `--agent` 和 `--model` 点名并分别加 `--allow-metered` 或 `--allow-unknown`。Antigravity 的 Gemini 和第三方模型分别判断，Claude Code 的订阅模式需要有效的 statusLine 读数。
 

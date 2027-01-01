@@ -119,12 +119,13 @@ class SkillStatusTests(unittest.TestCase):
     def test_skill_refresh_detects_policy_only_changes(self):
         install(self.records, "codex", discover_agents=False)
         skill = Path(skills.host_status("codex")["path"])
-        guide = skill / "scripts/runtime/autoswarm/assets/references/roles.md"
+        guide = skill / "scripts/runtime/autoswarm/assets/references/roles/deputy.md"
         expected = guide.read_bytes()
         guide.write_text("Old rules", encoding="utf-8")
         self.assertTrue(skills.outdated(skill))
         skills.refresh(self.records, "codex")
         self.assertEqual(guide.read_bytes(), expected)
+        self.assertEqual((skill / "references/roles/deputy.md").read_bytes(), expected)
         self.assertFalse(skills.outdated(skill))
 
     def test_an_outdated_copy_is_refreshed_and_keeps_its_launcher(self):
@@ -186,7 +187,7 @@ class SkillSwitchTests(unittest.TestCase):
         call = control.start(self.records, self.controller, "work", provider=provider, workspace=str(self.root), skill=skill)
         return read_json(self.records.call(call["call_id"]) / "task.json"), engine.wait(self.records, [call["call_id"]])[0]
 
-    def test_main_receives_full_role_instructions_once_when_enabled(self):
+    def test_main_receives_only_lead_instructions_once_when_enabled(self):
         install(self.records, "codex", discover_agents=False)
         config = self.records.config()
         config["dispatch"] = {"ask_first": "Ask before paid work.", "tools": {}, "roles": [
@@ -195,7 +196,8 @@ class SkillSwitchTests(unittest.TestCase):
         task, result = self.start("codex", True)
         self.assertEqual(task["prompt"], "work")
         self.assertNotIn("Short label only", result["content"])
-        self.assertIn("## deputy ", result["content"])
+        self.assertEqual(re.findall(r"(?m)^## (\w+) ", result["content"]), ["lead"])
+        self.assertNotIn("独立判断。", result["content"])
         self.assertIn("Ask before paid work.", result["content"])
         follow = engine.resume(self.records, task["call_id"], "continue")
         self.assertNotIn("[AutoSwarm lead]", engine.wait(self.records, [follow["call_id"]])[0]["content"])

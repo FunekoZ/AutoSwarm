@@ -147,3 +147,51 @@ class DispatchTests(unittest.TestCase):
             with self.assertRaisesRegex(SwarmError, "unique role"):
                 dispatch.preview(saved, "missing")
             self.read.assert_not_called()
+
+    def test_coordination_is_optional_and_independent_of_duties_and_eligibility(self):
+        self.role.update(id="secretary", models=[AGY, CODEX])
+        # No eligible Antigravity model. A preference cannot block an alternative.
+        self.data["agy"]["pools"]["gemini"] = pool(0)
+        original = dispatch.instructions("secretary")
+        for together in (True, False):
+            for group in (True, False):
+                prefs = {"prefer_same_tool": together, "prefer_group_dispatch": group}
+                self.role["coordination"] = prefs
+                info = dispatch.role_guide(self.config, "secretary")
+                self.assertEqual(info["instructions"], original)
+                self.assertEqual(info["coordination"], prefs)
+                advice = info.get("dispatch_advice", "")
+                self.assertEqual("同一工具" in advice, together)
+                self.assertEqual("整组" in advice, group)
+                preview = dispatch.preview(self.config, "secretary")
+                self.assertEqual(preview.get("dispatch_advice", ""), advice)
+                self.assertEqual(preview["candidates"][0]["tool"], "codex")
+        self.role["coordination"] = {"prefer_same_tool": "false"}
+        with self.assertRaises(SwarmError):
+            dispatch.role_guide(self.config, "secretary")
+
+    def test_import_keeps_local_preferences_when_legacy_config_lacks_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            records = Records(tmp)
+            source = Path(tmp) / "legacy.json"
+            prefs = {"prefer_same_tool": True, "prefer_group_dispatch": False}
+            self.role.update(id="secretary", what="Coordinate.", coordination=prefs)
+            write_json(records.home / "config.json", self.config)
+            self.role.pop("coordination")
+            self.role.update(what="Old text", models=[LEAD])
+            write_json(source, self.settings)
+            dispatch.import_settings(records, source)
+            saved, = records.config()["dispatch"]["roles"]
+            self.assertEqual(saved, dict(self.role, what="Coordinate.", coordination=prefs))
+            self.role["coordination"] = {"prefer_group_dispatch": True}
+            write_json(source, self.settings)
+            dispatch.import_settings(records, source)
+            self.assertEqual(records.config()["dispatch"]["roles"], [self.role])
+
+    def test_only_known_ids_can_select_a_role_file(self):
+        self.assertEqual(dispatch.instructions("../roles"), "")
+        for role_id in dispatch.BUILTIN_ROLES:
+            guide = dispatch.instructions(role_id)
+            self.assertTrue(guide.startswith(f"## {role_id} "))
+            for phrase in ("同端", "同一端", "同一工具", "整组派发", "prefer_same_tool", "prefer_group_dispatch"):
+                self.assertNotIn(phrase, guide)

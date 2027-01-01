@@ -21,7 +21,7 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="command")
     from .desk import cli as desk_cli
     desk_cli.register(commands)
-    item = commands.add_parser("roles", help="Read the lead's instructions, confirmation rules and current choices")
+    item = commands.add_parser("roles", help="Read lead instructions, confirmation rules and the role index offline")
     view = item.add_mutually_exclusive_group()
     view.add_argument("--summary", action="store_true", help="Show short role descriptions without querying providers")
     view.add_argument("--role", help="Read one role's working instructions by ID or name without querying providers")

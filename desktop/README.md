@@ -6,7 +6,7 @@
 
 ## Settings → Auto dispatch
 
-- **Roles and models** — Edit when the lead should use a role or open Instructions to change only that worker’s duties. The secretary has separate preferences for same-host coordination and group dispatch.
+- **Roles and models** — Choose a role and model for each subagent. Use **When to use this role** to describe which tasks it should handle and **Instructions** to explain how to do them.
 - **Ask me first** — Tell the lead which decisions need your input. Native permissions and billing approvals still apply separately.
 - **Quota limits** — Set a minimum remaining percentage for each pool’s five-hour and weekly windows.
 - **Preview** — Save your rules and pick a role to see the first choice, alternatives and reasons for skipping candidates.

@@ -2,13 +2,11 @@
 
 # AutoSwarm · FunekoZ
 
-[English](README.md) · [八份角色职责](src/autoswarm/assets/references/roles.md)
-
-这个社区分支让主智能体按角色和订阅额度选人。子任务中途用完额度时，可以把进度交给另一位符合条件的智能体。
+[English](README.md)
 
 ## 按角色分工
 
-主智能体先读八条启用条件，选定角色后再读对应的详细职责。例如，需要独立判断来检验关键结论时派副手，需要持续跟进多人交接时派秘书。
+你可以为子智能体自定义角色，让它们执行特定任务。比如，让一个子智能体负责编写代码，另一个专门审查改动。
 
 ## 按额度选人
 
@@ -30,7 +28,7 @@
 
 在「设置 → 自动派发」里调整角色、候选模型、停派线和「先问我」规则。左侧「额度与用量」分别显示订阅余额和近七天的本机 Token 记录。子任务列表把原任务和接手方放在同一行，展开即可查看断点。
 
-[查看新增界面和配置方法](desktop/README.zh-CN.md) · [八角色配置示例](docs/examples/dispatch.json)
+[查看新增界面和配置方法](desktop/README.zh-CN.md) · [角色配置示例](docs/examples/dispatch.json)
 
 以上功能随本仓库的 `personal` 分支源码提供。按上游指南安装时，请使用本仓库地址 `https://github.com/FunekoZ/AutoSwarm.git`。
 

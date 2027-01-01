@@ -2,13 +2,11 @@
 
 # AutoSwarm · FunekoZ
 
-[简体中文](README.zh-CN.md) · [Eight role guides](src/autoswarm/assets/references/roles.md)
+[简体中文](README.zh-CN.md)
 
-This community fork adds role-based dispatch, quota checks and checkpoint handoffs to AutoSwarm. If a worker exhausts its subscription quota, another eligible worker can pick up the remaining steps.
+## Customize subagent roles
 
-## Give each role a clear assignment
-
-The lead reads eight short selection rules, then loads the detailed instructions for the role it needs. For example, the deputy challenges a decision independently. The secretary tracks dependencies and handoffs between workers. Each role has its own instructions and candidate list.
+Define a role for each subagent and give it a specific task. For example, one subagent can write code while another reviews the changes.
 
 ## Choose a worker by quota
 
@@ -30,7 +28,7 @@ Foreground calls follow the replacement. For background tasks, the parent’s no
 
 Open **Settings → Auto dispatch** to change roles, candidates, quota limits and “Ask me first” rules. **Quota and usage** separates subscription balances from seven days of local token records. Open a subtask row to inspect the checkpoint and both sides of a handoff.
 
-[New Desk controls and setup](desktop/README.md) · [Eight-role example](docs/examples/dispatch.json)
+[New Desk controls and setup](desktop/README.md) · [Example role configuration](docs/examples/dispatch.json)
 
 These features ship in the source on this repository’s `personal` branch. Use `https://github.com/FunekoZ/AutoSwarm.git` as the clone URL when following the upstream guide.
 

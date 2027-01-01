@@ -295,6 +295,12 @@ def wake(records, target):
         if not value.get("call_id") or not pending(records, target):
             return
         directory, task = records.require(value["call_id"])
+        replacement = read_json(directory / "handoff.json")
+        if replacement:
+            for message in pending(records, target):
+                receipt(records, message, "needs_attention", error_code="handed_off",
+                        error=f"Work moved to {replacement['call_id']}. Review the message before sending it there.")
+            return
         result = read_json(directory / "result.json")
         human_input = any(m.get("kind") == "user_message" for m in pending(records, target))
         if not value.get("idle") and not result:
@@ -422,6 +428,7 @@ class Mailbox:
         self.interrupting = False
         self.blocked = set()
         self.active_messages = []
+        self.assignment_changed = False
 
     def mail(self):
         return [m for m in pending(self.records, self.task["agent_id"]) if m["message_id"] not in self.blocked]
@@ -447,6 +454,8 @@ class Mailbox:
             if message.get("kind") == "user_message" and message.get("delivery_mode") == "after_turn":
                 continue
             def accepted(_, message=message):
+                if message.get("kind") == "user_message":
+                    self.assignment_changed = True
                 receipt(self.records, message, "submitted", mechanism="native_input", call_id=self.task["call_id"])
                 self.active_messages.append(message)
             def rejected(error, message=message):
@@ -475,6 +484,7 @@ class Mailbox:
         if any(m.get("kind") == "user_message" for m in [*self.active_messages, *self.native.initial_messages]):
             # The new human turn's answer is now the canonical result. Ordinary
             # peer exchanges still preserve the original assignment result.
+            self.assignment_changed = True
             self.saved = None
         if not self.interrupting and (output.error or not output.terminal):
             for value in [*self.active_messages, *self.native.initial_messages, *self.mail()]:

@@ -71,7 +71,46 @@ def prepare(prompt):
     return prompt
 
 
+def quota_after_write():
+    with Path("progress.txt").open("x", encoding="utf-8") as stream:
+        stream.write("first step\n")
+    if provider == "codex":
+        emit({"method": "item/completed", "params": {"threadId": session, "item": {
+            "type": "fileChange", "id": "write", "status": "completed",
+            "changes": [{"path": "progress.txt", "kind": {"type": "add"}}]}}})
+        emit({"method": "item/completed", "params": {"threadId": session, "item": {
+            "type": "commandExecution", "id": "check", "status": "completed",
+            "command": "echo PRIVATE_COMMAND", "aggregatedOutput": "PRIVATE_OUTPUT"}}})
+        error = {"message": "Subscription limit reached", "codexErrorInfo": "usageLimitExceeded"}
+        if "quota-eof" in args:
+            emit({"method": "turn/plan/updated", "params": {"threadId": session, "turnId": "native-turn",
+                  "plan": [{"step": "Verify the work", "status": "inProgress"}]}})
+            emit({"method": "item/started", "params": {"threadId": session, "item": {
+                "type": "commandExecution", "id": "pending", "command": "PRIVATE_ACTION"}}})
+            emit({"method": "error", "params": {"threadId": session, "turnId": "native-turn",
+                  "willRetry": False, "error": error}})
+            os._exit(1)  # No terminal event or summary.
+        emit({"method": "turn/completed", "params": {"threadId": session, "turn": {
+            "id": "native-turn", "status": "failed", "error": error}}})
+    else:
+        emit({"type": "assistant", "session_id": session, "message": {"content": [
+            {"type": "tool_use", "id": "write", "name": "Write",
+             "input": {"file_path": "progress.txt", "content": "first step\n"}}]}})
+        emit({"type": "user", "session_id": session, "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "write", "content": "PRIVATE_OUTPUT", "is_error": False}]}})
+        emit({"type": "rate_limit_event", "session_id": session,
+              "rate_limit_info": {"status": "rejected", "rateLimitType": "five_hour"}})
+        emit({"type": "assistant", "session_id": session, "parent_tool_use_id": None, "error": "rate_limit",
+              "message": {"content": [{"type": "text", "text": "Subscription limit reached"}]}})
+        if "quota-eof" in args:
+            os._exit(1)
+        emit({"type": "result", "session_id": session, "subtype": "success", "is_error": True,
+              "api_error_status": 429, "terminal_reason": "api_error", "result": "Subscription limit reached"})
+
+
 def finished(prompt):
+    if provider in {"codex", "claude-code"} and prompt == "fixture:quota-after-write":
+        return quota_after_write()
     text = content(prompt)
     if provider == "codex":
         emit({"method": "item/completed", "params": {"threadId": session, "item": {"type": "agentMessage", "text": text}}})
@@ -90,6 +129,13 @@ def finished(prompt):
 
 
 def content(prompt):
+    if provider in {"codex", "claude-code"} and "fixture:quota-after-write" in prompt:
+        assert "progress.txt" in prompt and "PRIVATE_" not in prompt and "first step" not in prompt
+        progress = Path("progress.txt")
+        assert progress.read_text(encoding="utf-8") == "first step\n"
+        with progress.open("a", encoding="utf-8") as stream:
+            stream.write("checked\n")
+        return "Verified the first step and finished the second."
     memory = Path(".fixture-memory-" + provider)
     match = re.search(r"Remember the exact phrase (AUTOSWARM_\w+)", prompt)
     if match:

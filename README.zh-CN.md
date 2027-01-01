@@ -197,6 +197,8 @@ autoswarm setup --host codex
 
 ### 使用与恢复
 
+Codex 或 Claude Code 子任务明确因额度耗尽而失败时，用 `autoswarm handoff <call-id>` 预览任务说明、最近的计划、操作状态和最后一段回复。确认可向接手方分享这些内容后，加上 `--agent <接手方>` 在原目录启动新会话，用返回的新编号执行 `wait`。接手方需要核对实际文件和结果未明的操作。独立终端需在子命令前指定原任务的 `--controller <id>`。
+
 按已安装 Skill 选择 agent、分派已就绪的工作、用 `wait --any` 收集结果，处理中途提问与批准，并在交付前核验产物。普通任务在当前会话收齐结果即可；原生唤醒是可选能力，需要对应宿主接口。
 
 按需读取[能力与数据范围](src/autoswarm/assets/references/agent-capabilities.md)、[通信](src/autoswarm/assets/references/communication.md)、[原生交互](src/autoswarm/assets/references/interactions.md)、[模型选择](src/autoswarm/assets/references/models.md)。遇到不确定的执行结果，先检查保留的调用记录与日志，再决定如何恢复。

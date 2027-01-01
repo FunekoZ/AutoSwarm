@@ -248,6 +248,8 @@ Run setup **from the updated package**: the installed Skill has its own runtime 
 
 ### Use and recover
 
+When Codex or Claude Code reports a quota stop, preview the assignment, recent plan, tool status and last response excerpt with `autoswarm handoff <call-id>`. If you can share this context, add `--agent <provider>` to start a fresh worker in the same workspace. Use `wait` with the new ID. Verify actual files and uncertain side effects before retrying. In a standalone terminal, pass the original `--controller <id>` before the subcommand.
+
 Follow the installed Skill to select agents, delegate ready work, collect results with `wait --any`, handle intermediate questions/approvals and verify deliverables before answering. Ordinary tasks use the current conversation; native wake-up is optional and needs a supported host binding.
 
 Read only the relevant references: [capabilities and data scope](src/autoswarm/assets/references/agent-capabilities.md), [communication](src/autoswarm/assets/references/communication.md), [native interactions](src/autoswarm/assets/references/interactions.md), [model selection](src/autoswarm/assets/references/models.md). Diagnose retained calls and logs before retrying uncertain operations.

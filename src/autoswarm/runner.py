@@ -83,6 +83,9 @@ def _execute(records: Records, call_id: str) -> int:
                             write_json(directory / "handle.json", handle)
 
                 native = Native(records, task, process, output, session_changed, progress)
+                if task["provider"] in {"codex", "claude-code"} and not task.get("message_only"):
+                    from .handoff import Checkpoint
+                    native.checkpoint = Checkpoint(task)
                 native.tap = capture
                 mailbox = Mailbox(records, task, native)
 
@@ -98,6 +101,7 @@ def _execute(records: Records, call_id: str) -> int:
                             else:
                                 capture.write(raw)
                             native.feed(raw.decode("utf-8", errors="replace"))
+                        native.eof()
                         if (task["provider"] != "opencode" or task.get("native_transport") == "acp") and not (output.terminal or output.cancelled):
                             failure.append("Native output closed before a final result; inspect stderr.log")
                     except BaseException as error:
@@ -221,6 +225,17 @@ def _execute(records: Records, call_id: str) -> int:
         environment.close()
         if session_lock:
             session_lock.close()
+        if result.get("error_code") == "quota_exhausted":
+            if cancelled or (directory / "cancel.json").exists():
+                result["outcome"] = "cancelled"
+            if result["outcome"] == "failed" and native and native.checkpoint:
+                result["checkpoint"] = native.checkpoint.snapshot()
+                if mailbox and mailbox.assignment_changed:
+                    result["assignment_changed"] = True
+            else:
+                del result["error_code"]
+        if task.get("handoff_from"):
+            result["handoff_from"] = task["handoff_from"]
         result["finished_at"] = now()
         if result.get("error"):
             result["diagnostics"] = {"phase": handle.get("phase"), "command": task["command"], "workspace": task["workspace"], "directory": str(directory)}

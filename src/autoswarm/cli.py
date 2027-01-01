@@ -21,6 +21,11 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="command")
     from .desk import cli as desk_cli
     desk_cli.register(commands)
+    item = commands.add_parser("handoff", help="Preview a quota checkpoint or continue it in a new background call")
+    item.add_argument("call_id")
+    item.add_argument("--agent", help="Send the original assignment and progress to this provider in the same workspace")
+    item.add_argument("--model")
+    item.add_argument("--effort")
     for name in ("agents", "doctor"):
         item = commands.add_parser(name)
         item.add_argument("--json", action="store_true", help="JSON is also the default")
@@ -146,6 +151,9 @@ def prompt_from(args) -> str:
 
 def dispatch(args, records: Records):
     name = args.command
+    if name == "handoff":
+        from .handoff import handoff
+        return handoff(records, args.call_id, controller=args.controller, agent=args.agent, model=args.model, effort=args.effort)
     if name == "desk":
         from .desk import cli as desk_cli
         return desk_cli.dispatch(args, records, prompt_from)

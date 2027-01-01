@@ -14,6 +14,7 @@ export function taskTitle(value, fallback = t('新任务')) {
 export const isAssistant = agent => typeof agent?.name === 'string' && (agent.name === 'desk-assistant' || agent.name.startsWith('desk-assistant.'));
 export function project(data) {
   const nodes = new Map(), aliases = new Map(), nativeAgents = new Map();
+  const incomingHandoffs = new Map(), outgoingHandoffs = new Map();
   const retainedDesks = Object.values(data.agents).filter(a => a.desk_controller === true);
   const controllerId = data.desk?.controller_id || (retainedDesks.length === 1 ? retainedDesks[0].agent_id : undefined);
   // One assistant conversation per agent (desk-assistant, desk-assistant.<agent>); the pane shows the chosen agent's.
@@ -29,6 +30,13 @@ export function project(data) {
     nodes.get(id).calls.push(call);
     const sid = call.result?.native_session_id || call.handle?.native_session_id || call.task.native_session_id;
     if (sid) nativeAgents.set(call.task.provider + ':' + sid, id);
+    const target = call.handoff_to && data.calls[call.handoff_to];
+    if (call.result?.error_code === 'quota_exhausted' && call.task.controller_id &&
+        target?.task?.handoff_from === call.id && target.id !== call.id && target.task.controller_id === call.task.controller_id) {
+      const handoff = { source: call, target };
+      incomingHandoffs.set(target.id, handoff);
+      outgoingHandoffs.set(call.id, handoff);
+    }
   }
   // A child can itself invoke AutoSwarm from its native host. That controller
   // is an alias of the existing worker, not a second main conversation.
@@ -43,8 +51,31 @@ export function project(data) {
     node.latest = node.calls.find(c => c.id === record.call_id) || node.calls.at(-1);
     node.provider = node.latest.task.provider;
     node.native = data.native_conversations?.[node.id];
+    const first = node.calls[0];
     const name = record.title || record.name || node.latest.task.communication?.name;
-    node.name = taskTitle(node.native?.title || (name && !/^[\w.-]+$/.test(name) ? name : node.calls[0].task.prompt), name || t('新任务'));
+    if (first.task.handoff_from) {
+      // A native title can be the generated handoff brief. Use the original assignment.
+      let original = first;
+      const visited = new Set();
+      while (original.task.handoff_from && !visited.has(original.id)) {
+        visited.add(original.id);
+        original = incomingHandoffs.get(original.id)?.source;
+        if (!original) break;
+      }
+      node.name = taskTitle(original && !original.task.handoff_from ? original.task.prompt : '');
+    } else {
+      node.name = taskTitle(node.native?.title || (name && !/^[\w.-]+$/.test(name) ? name : first.task.prompt), name || t('新任务'));
+    }
+    for (const call of node.calls) {
+      const handoff = incomingHandoffs.get(call.id);
+      if (handoff) node.handoffFrom = handoff;
+    }
+    // A new quota stop is actionable even if this worker was itself a replacement.
+    if (node.latest.result?.error_code === 'quota_exhausted') {
+      node.handoff = outgoingHandoffs.get(node.latest.id) || { source: node.latest, target: null };
+    } else if (node.handoffFrom) {
+      node.handoff = node.handoffFrom;
+    }
     node.owner = record.owner_id ?? node.latest.task.controller_id;
     node.owner = aliases.get(node.owner) || node.owner;
     node.state = node.latest.state;
@@ -54,7 +85,7 @@ export function project(data) {
   const external = (key, node, binding, missing = false) => {
     const native = data.native_conversations?.[node.owner];
     if (!sessions.has(key)) sessions.set(key, { id: key, target: node.owner, provider: binding?.host || node.provider,
-      name: taskTitle(native?.title || binding?.title || node.calls[0].task.prompt, t('协作任务')), native,
+      name: taskTitle(native?.title || binding?.title || (node.calls[0].task.handoff_from ? node.name : node.calls[0].task.prompt), t('协作任务')), native,
       external: true, binding: {...binding, workspace: native?.workspace || binding?.workspace || node.latest.task.workspace}, missingOwner: missing, children: [] });
     sessions.get(key).children.push(node);
   };

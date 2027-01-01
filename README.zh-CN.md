@@ -57,7 +57,15 @@ https://github.com/user-attachments/assets/89a077a9-168e-441f-8aac-48de321aa968
 
 需要互审时，用 `autoswarm roles --role 副手` 单独读取[副手职责](src/autoswarm/assets/references/roles/deputy.md)。所有 `roles` 查询均不访问模型目录或额度。用 `preview --role ID` 查看该角色的候选，实际派发时会复查。按角色外派时，执行者首轮只收到自己的职责和任务所需信息。续聊和消息唤醒保留角色，不重复附上规则。自定义角色没有对应文件时，由主智能体在委托中明确职责。
 
-编辑 `src/autoswarm/assets/references/roles/<角色ID>.md` 后刷新本地 Skill。独立运行不依赖外部工作流文件。
+桌面端可在「设置 → 自动派发」修改启用条件、候选、优先级、推理强度、秘书偏好、「先问我」和停派线。点「详细职责」可编辑当前角色的 Markdown。保存时写入本机 `config.json` 的 `dispatch`，角色正文覆盖保存在 `roles[].guide`。恢复内置职责并保存后，重新使用包内对应的 Markdown。主智能体正文保留 `<!-- role-selection -->`，读取时自动插入所有角色的启用条件。其他窗口已保存新版本时请重新读取再编辑。「派发预览」按已保存配置查询，不发任务。
+
+### 个人版 Desk
+
+按[源码运行说明](desktop/README.zh-CN.md)构建。让 Desk 与个人 Skill 的 `AUTOSWARM_HOME` 指向同一份已导入派发规则的记录目录。需要独立偏好时设置 `AUTOSWARM_DESK_USER_DATA`，设置 `AUTOSWARM_DESK_MANAGE_SKILLS=0` 可关闭 Desk 启动和选择 Agent 时的自动安装、更新。启动时可选 `--quota` 直接打开「额度与用量」。
+
+- 左侧「额度与用量」查询可用套餐的余额、重置时间及本周期平均消耗。近七日本机 Token 另行统计，不用于推算套餐额度。为控制读取量，每个平台最多检查 20,000 项、384 份日志、32 MiB，单文件最多读取末尾 4 MiB。截断或读取不全时标记「部分记录」，合计只覆盖读到的记录，不显示日均。
+- 真实派发和手动刷新都会重新查询额度。命令行可用 `autoswarm desk quota` 和 `autoswarm desk dispatch` 查看数据与规则。演示空间不读取个人配置或查询额度。
+- 子任务接续会显示转交双方和接手进度。展开查看断点及原任务，浏览记录不会触发派发。演示空间的「落地页改版 A/B」提供一组示例。
 
 秘书的派发偏好保存在 `config.json` 的 `dispatch.roles` 中。找到 `id` 为 `secretary` 的对象，在其 `coordination` 中分别设置 `prefer_same_tool` 和 `prefer_group_dispatch`。前者为真时，优先让秘书与执行者使用同一工具。后者为真时，优先把已明确分工的协作任务整组交给秘书。两项都允许例外，设为假或省略表示不偏好。偏好由主智能体安排分工时采用，不改变候选权限、模型优先级和额度限制。`models` 中的 `{"tool":"lead"}` 单独表示使用主智能体所在工具的内置子智能体。
 

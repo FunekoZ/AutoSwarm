@@ -67,6 +67,63 @@ class DeskTests(unittest.TestCase):
         self.assertEqual(snapshot['calls']['call_01']['state'], 'failed')
         self.assertEqual(snapshot['calls']['call_01']['result']['content'], '原生最终结果')
 
+    def test_handoff_requires_a_published_target_and_both_records_from_one_controller(self):
+        source_id, target_id = 'call_01', 'call_02'
+        source = self.directory
+        target = self.home / 'calls' / target_id
+        controller = 'call_10'
+        task = {'provider': 'codex', 'workspace': str(self.home), 'controller_id': controller}
+        write_json(source / 'task.json', {**task, 'call_id': source_id})
+        write_json(source / 'result.json', {'outcome': 'failed', 'error_code': 'quota_exhausted'})
+        write_json(target / 'task.json', {**task, 'call_id': target_id, 'handoff_from': source_id})
+        write_json(source / '.handoff.json.temporary', {'call_id': target_id})
+        scanner = Scanner(self.home)
+        self.assertNotIn('handoff_to', scanner.scan()['calls'][source_id])
+
+        write_json(source / 'handoff.json', {'call_id': target_id})
+        with patch('autoswarm.desk.watch.runner_alive', return_value=True):
+            self.assertNotIn('handoff_to', scanner.scan()['calls'][source_id])
+        write_json(target / 'handle.json', {'phase': 'startup'})
+        for override in ({'handoff_from': 'call_04'}, {'controller_id': 'call_11'}, {'controller_id': None}):
+            with self.subTest(override=override):
+                write_json(target / 'task.json', {**task, 'call_id': target_id, 'handoff_from': source_id, **override})
+                self.assertNotIn('handoff_to', scanner.scan()['calls'][source_id])
+        write_json(target / 'task.json', {**task, 'call_id': target_id, 'handoff_from': source_id})
+        before = self.fingerprint()
+        snapshot = scanner.scan()
+        self.assertEqual(snapshot['calls'][source_id]['handoff_to'], target_id)
+        self.assertEqual(snapshot['calls'][source_id]['state'], 'failed')
+        self.assertEqual(snapshot['calls'][target_id]['task']['handoff_from'], source_id)
+        self.assertEqual(before, self.fingerprint())
+
+    def test_handoff_reselection_uses_the_current_target_even_with_old_backlinks(self):
+        source_id, failed_id, new_id = 'call_01', 'call_02', 'call_03'
+        source = self.directory
+        controller = 'call_10'
+        task = {'provider': 'codex', 'workspace': str(self.home), 'controller_id': controller}
+        write_json(source / 'task.json', {**task, 'call_id': source_id})
+        write_json(source / 'result.json', {'outcome': 'failed', 'error_code': 'quota_exhausted'})
+        for cid in (failed_id, new_id):
+            directory = self.home / 'calls' / cid
+            write_json(directory / 'task.json', {**task, 'call_id': cid, 'handoff_from': source_id})
+            result = ({'outcome': 'failed', 'diagnostics': {'phase': 'startup'}}
+                      if cid == failed_id else {'outcome': 'completed'})
+            write_json(directory / 'result.json', result)
+        write_json(source / 'handoff.json', {'call_id': failed_id})
+        scanner = Scanner(self.home)
+        first = scanner.scan()
+        self.assertEqual(first['calls'][source_id]['handoff_to'], failed_id)
+
+        write_json(source / 'handoff.json', {'call_id': new_id})
+        reselected = scanner.scan()
+        self.assertEqual(reselected['calls'][source_id]['handoff_to'], new_id)
+        self.assertEqual(reselected['calls'][failed_id]['state'], 'failed')
+        self.assertEqual(reselected['calls'][failed_id]['task']['handoff_from'], source_id)
+        self.assertEqual([change['id'] for change in diff(first, reselected)], [source_id])
+
+        write_json(source / 'handoff.json', {'call_id': [new_id]})
+        self.assertNotIn('handoff_to', scanner.scan()['calls'][source_id])
+
     def test_malformed_record_is_skipped_and_reported(self):
         path = self.home / 'calls' / 'call_02' / 'task.json'
         path.parent.mkdir()

@@ -115,3 +115,66 @@ test('each agent has its own assistant conversation; none is a sidebar session, 
   data.desk = { ...data.desk, assistant_agent_id: null };
   assert.equal(project(data).assistant, undefined);
 });
+
+const handoffOwner = 'call_parent';
+const quota = { outcome: 'failed', error_code: 'quota_exhausted' };
+function handoffCall(id, { agent = id, controller = handoffOwner, from, to, result = null, prompt = '接续说明', at = '2027-01-01' } = {}) {
+  return { id, agent_id: agent, state: result?.outcome || 'running', result, handoff_to: to,
+    task: { call_id: id, agent_id: agent, controller_id: controller, handoff_from: from,
+      provider: 'codex', created_at: at, prompt } };
+}
+function handoffSnapshot(...calls) {
+  const agents = { [handoffOwner]: { call_id: null, parent: null } };
+  for (const call of calls) agents[call.agent_id] = { owner_id: call.task.controller_id, call_id: call.id };
+  return { agents, calls: Object.fromEntries(calls.map(call => [call.id, call])), requests: {} };
+}
+
+test('the exact handoff calls remain accessible after a replacement resumes', () => {
+  const source = handoffCall('call_01', { to: 'call_02', result: quota, prompt: '验证本地构建' });
+  const target = handoffCall('call_02', { from: source.id, result: { outcome: 'completed' } });
+  const resumed = handoffCall('call_03', { agent: target.agent_id, at: '2027-01-02' });
+  const data = handoffSnapshot(source, target, resumed);
+  data.native_conversations = { [target.agent_id]: { title: '接续说明和检查点' } };
+  const { nodes } = project(data);
+  const original = nodes.get(source.agent_id), replacement = nodes.get(target.agent_id);
+  assert.equal(original.state, 'failed');
+  assert.equal(original.handoff.source, source);
+  assert.equal(original.handoff.target, target);
+  assert.equal(replacement.latest, resumed);
+  assert.equal(replacement.state, 'running');
+  assert.deepEqual(replacement.calls, [target, resumed]);
+  assert.equal(replacement.handoff, original.handoff);
+  assert.equal(replacement.name, '验证本地构建');
+});
+
+test('only the current, controller-matched replacement participates in a handoff', () => {
+  const source = handoffCall('call_01', { to: 'call_03', result: quota, prompt: '整理测试结果' });
+  const stale = handoffCall('call_02', { from: source.id, result: { outcome: 'failed' } });
+  const current = handoffCall('call_03', { from: source.id });
+  const nodes = project(handoffSnapshot(source, stale, current)).nodes;
+  assert.equal(nodes.get(source.agent_id).handoff.target, current);
+  assert.equal(nodes.get(stale.agent_id).handoff, undefined);
+  assert.equal(nodes.get(stale.agent_id).state, 'failed');
+  assert.doesNotMatch(nodes.get(stale.agent_id).name, /接续说明/);
+
+  const unrelated = handoffCall(current.id, { from: source.id, controller: 'call_other' });
+  const rejected = project(handoffSnapshot(source, unrelated)).nodes;
+  assert.deepEqual(rejected.get(source.agent_id).handoff, { source, target: null });
+  assert.equal(rejected.get(unrelated.agent_id).handoff, undefined);
+});
+
+test('an exhausted replacement exposes its own quota stop and its original source', () => {
+  const source = handoffCall('call_01', { to: 'call_02', result: quota, prompt: '检查离线行为' });
+  const target = handoffCall('call_02', { from: source.id, result: quota });
+  const node = project(handoffSnapshot(source, target)).nodes.get(target.agent_id);
+  assert.deepEqual(node.handoff, { source: target, target: null });
+  assert.deepEqual(node.handoffFrom, { source, target });
+  assert.equal(node.state, 'failed');
+
+  target.handoff_to = 'call_03';
+  const next = handoffCall('call_03', { from: target.id });
+  const { nodes } = project(handoffSnapshot(source, target, next));
+  assert.deepEqual(nodes.get(target.agent_id).handoff, { source: target, target: next });
+  assert.deepEqual(nodes.get(next.agent_id).handoff, { source: target, target: next });
+  assert.equal(nodes.get(next.agent_id).name, '检查离线行为');
+});

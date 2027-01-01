@@ -1,4 +1,5 @@
 const paths = {
+  usage: '<path d="M3 19h18M5 15v-4M12 15V4M19 15V8" stroke-width="2"/>',
   menu: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/>',
   settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="currentColor" stroke="none"/><circle cx="15" cy="17" r="3" fill="currentColor" stroke="none"/>',
   chevron: '<path d="m9 5 7 7-7 7"/>',

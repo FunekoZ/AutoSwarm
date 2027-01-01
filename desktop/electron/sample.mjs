@@ -46,7 +46,18 @@ export function createDemo({ showcase = false } = {}) {
   ];
   for (const id of ['call_01','call_02','call_05']) data.calls[id].stream = {available:true,before:0,size:1000,events:examples.map((e,i)=>({...e,seq:`${i*100}:0`,raw:e.raw || {...e,example:true,timestamp:`2026-11-01T09:${String(9+Math.floor(i/2)).padStart(2,'0')}:00Z`}}))};
   data.calls.call_08.stream = {available:true,before:0,size:100,events:[{kind:'message',seq:'0:0',text:'正在比较两个落地页方案。',raw:{example:true}}]};
-  if (showcase) externalCodex(data);
+  if (showcase) {
+    externalCodex(data);
+    call('call_design', '核对落地页移动端布局', 'codex', 'call_08', 'failed', '核对落地页移动端布局');
+    call('call_resume', '核对落地页移动端布局', 'antigravity', 'call_08', 'running', '检查已完成的改动，再核对剩余尺寸。');
+    const original = data.calls.call_design;
+    original.result = { outcome:'failed', error_code:'quota_exhausted', finished_at:'2026-11-01T09:10:00Z',
+      checkpoint:{ plan:[{step:'检查导航和按钮', status:'completed'}, {step:'核对窄屏表单', status:'pending'}],
+        steps:[{action:'fileChange', status:'completed', files:['landing.css']}] } };
+    original.handoff_to = 'call_resume';
+    data.calls.call_resume.task.handoff_from = original.id;
+    data.calls.call_resume.task.created_at = data.calls.call_resume.handle.started_at = '2026-11-01T09:10:30Z';
+  }
   return data;
 }
 

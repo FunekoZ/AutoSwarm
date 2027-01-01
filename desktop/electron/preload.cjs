@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('desk', {
   platform: process.platform,
   initial: () => ipcRenderer.invoke('desk:initial'),
+  dispatch: (home, action, value) => ipcRenderer.invoke('desk:dispatch', home, action, value),
   chooseHome: () => ipcRenderer.invoke('desk:choose-home'),
   demo: () => ipcRenderer.invoke('desk:demo'),
   reconnect: () => ipcRenderer.invoke('desk:reconnect'),

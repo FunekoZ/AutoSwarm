@@ -3,6 +3,7 @@ conversations started from it. The core CLI only registers them; plugin use neve
 from __future__ import annotations
 
 import json
+import sys
 
 # Commands whose message may follow its flags as one trailing argument (see cli.parse_args).
 PROMPT_COMMANDS = {"assistant", "start"}
@@ -12,6 +13,9 @@ def register(commands) -> None:
     desk = commands.add_parser("desk", help="Desk identity and private assistant")
     desk_commands = desk.add_subparsers(dest="desk_command", required=True)
     desk_commands.add_parser("init", help="Initialize or restore the stable Desk controller")
+    desk_commands.add_parser("quota", help="Read subscription limits and recent local token usage")
+    item = desk_commands.add_parser("dispatch", help="Read dispatch preferences or save edits from stdin")
+    item.add_argument("--save", action="store_true")
     desk_commands.add_parser("workspaces", help="List saved local projects from supported agents (read-only)")
     item = desk_commands.add_parser("status", help="Read the assistant binding without changing records")
     item.add_argument("--agent", help="The assistant conversation on this agent (default: the latest)")
@@ -53,6 +57,14 @@ def register(commands) -> None:
 
 
 def dispatch(args, records, prompt_from):
+    if args.desk_command == "quota":
+        from .quota import overview
+        return overview(records)
+    if args.desk_command == "dispatch":
+        from . import dispatch_settings
+        if args.save:
+            return dispatch_settings.save(records, json.load(sys.stdin))
+        return dispatch_settings.load(records)
     if args.desk_command == "workspaces":
         from .workspaces import discover
         return discover()

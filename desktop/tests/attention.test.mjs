@@ -64,3 +64,47 @@ test('a session that starts and finishes between two frames still notifies', () 
   assert.deepEqual(triggers(before, after).map(e => [e.kind, e.target.session]), [['done', id('b')], ['failed', id('c')]]);
   assert.deepEqual(triggers(after, after), [], 'and only once');
 });
+
+test('a confirmed handoff replaces the source failure in notifications and session summaries', () => {
+  const root = call('m');
+  const source = call('s', { owner: root.id, outcome: 'failed' });
+  source.result.error_code = 'quota_exhausted';
+  const replacement = outcome => {
+    const target = call('r', { owner: root.id, provider: 'claude-code', outcome });
+    target.task.handoff_from = source.id;
+    return target;
+  };
+  const before = summarize(snapshot([root, call('s', { owner: root.id })]));
+  const unassigned = summarize(snapshot([root, source]));
+  assert.deepEqual(triggers(before, unassigned).map(event => [event.kind, event.target.worker]), [['failed', source.agent_id]]);
+
+  const target = replacement();
+  source.handoff_to = target.id;
+  const running = summarize(snapshot([root, source, target]));
+  assert.equal(running.sessions[0].failed, false);
+  assert.deepEqual(running.failed, []);
+  assert.deepEqual(triggers(before, running), []);
+
+  const ended = summarize(snapshot([call('m', { outcome: 'completed' }), source, replacement('completed')]));
+  assert.deepEqual(triggers(running, ended).map(event => [event.kind, event.target.session]), [['done', root.id]]);
+
+  const failed = summarize(snapshot([root, source, replacement('failed')]));
+  assert.equal(failed.sessions[0].failed, true);
+  assert.deepEqual(triggers(running, failed).map(event => [event.kind, event.target.worker]), [['failed', target.agent_id]]);
+  assert.deepEqual(triggers(failed, failed), []);
+});
+
+test('a top-level handoff notifies the outcome of the replacement session', () => {
+  const source = call('s', { outcome: 'failed' });
+  source.result.error_code = 'quota_exhausted';
+  const target = call('r');
+  source.handoff_to = target.id;
+  target.task.handoff_from = source.id;
+  const prior = summarize(snapshot([call('s')]));
+  const running = summarize(snapshot([source, target]));
+  assert.deepEqual(triggers(prior, running), []);
+
+  const completed = { ...target, state: 'completed', result: { outcome: 'completed' } };
+  const after = summarize(snapshot([source, completed]));
+  assert.deepEqual(triggers(running, after).map(event => [event.kind, event.target.session]), [['done', target.id]]);
+});

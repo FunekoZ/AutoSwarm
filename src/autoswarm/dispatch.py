@@ -7,13 +7,14 @@ import re
 import time
 from pathlib import Path
 
-from . import dispatch_inputs
+from . import dispatch_inputs, platform
 from .records import Records, SwarmError, write_json
 
 
 TOOLS = {"codex": "codex", "agy": "antigravity", "claude": "claude-code"}
 ROLE_DIR = Path(__file__).parent / "assets" / "references" / "roles"
 BUILTIN_ROLES = {"lead", "planner", "deputy", "secretary", "frontend", "hard", "ordinary", "mechanical"}
+ROLE_SELECTION_MARKER = "<!-- role-selection -->"
 PREFERENCES = {
     "prefer_same_tool": "条件允许时优先让秘书与其协调的执行者使用同一工具，必要时可以跨工具协作。",
     "prefer_group_dispatch": "有协作依赖时优先把已确定的整组分工交给秘书启动，无法成组时可分别派发。",
@@ -25,11 +26,19 @@ def _descriptions(settings):
             for role in settings["roles"]]
 
 
-def instructions(role_id="lead", settings=None):
-    """Render the lead's selection criteria from the same data as roles --summary."""
+def guide_markdown(role_id, settings=None):
+    """Read the configured role's raw Markdown, falling back to its bundled guide."""
     if role_id not in BUILTIN_ROLES:
         return ""
-    guide = (ROLE_DIR / f"{role_id}.md").read_text(encoding="utf-8")
+    for role in (settings or {}).get("roles", ()):
+        if role["id"] == role_id and "guide" in role:
+            return role["guide"]
+    return (ROLE_DIR / f"{role_id}.md").read_text(encoding="utf-8")
+
+
+def instructions(role_id="lead", settings=None):
+    """Render the lead's selection criteria from the same data as roles --summary."""
+    guide = guide_markdown(role_id, settings)
     if role_id != "lead":
         return guide
     lines = []
@@ -38,7 +47,7 @@ def instructions(role_id="lead", settings=None):
         if role["name"] != role["id"]:
             label += f" {role['name']}"
         lines.append(f"- {label}  {role['what']}".rstrip())
-    return guide.replace("<!-- role-selection -->", "\n".join(lines))
+    return guide.replace(ROLE_SELECTION_MARKER, "\n".join(lines))
 
 
 def _check(condition, message):
@@ -71,6 +80,12 @@ def _validate(settings):
                "Each role needs a unique id")
         seen.add(role["id"])
         _check(isinstance(role.get("what", ""), str), f"Role {role['id']} needs a text selection criterion")
+        if "guide" in role:
+            _check(role["id"] in BUILTIN_ROLES and _text(role["guide"]),
+                   f"Role {role['id']} needs non-empty Markdown")
+            if role["id"] == "lead":
+                _check(role["guide"].count(ROLE_SELECTION_MARKER) == 1,
+                       "The lead guide must contain exactly one <!-- role-selection --> marker")
         if "coordination" in role:
             prefs = role["coordination"]
             _check(role["id"] == "secretary" and isinstance(prefs, dict)
@@ -97,18 +112,19 @@ def import_settings(records: Records, filename):
              for key, value in source["tools"].items() if key in TOOLS or key == "gemini"}
     settings = _validate({"roles": source["roles"], "tools": tools, "limits": source.get("limits", {}),
                           "ask_first": source.get("ask_first", "")})
-    config = records.config()
-    # The legacy workbench had only a prose description. Reimporting its model
-    # list must not replace a locally configured policy or revive that old text.
-    previous = next((r for r in config.get("dispatch", {}).get("roles", []) if r.get("id") == "secretary"), {})
-    if "coordination" in previous:
+    with platform.bookkeeping_lease(records.home / "config.lock"):
+        config = records.config()
+        # A legacy model list omits the local guides and secretary policy.
+        previous = {r["id"]: r for r in config.get("dispatch", {}).get("roles", [])}
         for role in settings["roles"]:
-            if role["id"] == "secretary" and "coordination" not in role:
-                role["coordination"] = previous["coordination"]
-                role["what"] = previous.get("what", role.get("what", ""))
-        _validate(settings)
-    config["dispatch"] = settings
-    write_json(records.home / "config.json", config)
+            prior = previous.get(role["id"], {})
+            if "guide" in prior and "guide" not in role:
+                role["guide"] = prior["guide"]
+            if role["id"] == "secretary" and "coordination" in prior and "coordination" not in role:
+                role["coordination"] = prior["coordination"]
+                role["what"] = prior.get("what", role.get("what", ""))
+        config["dispatch"] = _validate(settings)
+        write_json(records.home / "config.json", config)
     return {"home": str(records.home), "roles": [role["id"] for role in settings["roles"]]}
 
 

@@ -9,6 +9,8 @@ import i18n from './i18n.cjs';
 const { t } = i18n;
 
 const name = provider => providers[provider] || provider || 'Agent';
+const handedOff = node => node.handoff?.target && node.handoff.source === node.latest;
+const failedCall = node => node.state === 'failed' && !handedOff(node);
 
 export function summarize(data) {
   const view = project(data);
@@ -34,12 +36,12 @@ export function summarize(data) {
     // Who started it: the private assistant, the user in Desk, an external host, or a human on the command line.
     origin: session.external ? 'external' : session.owner && session.owner === assistantId ? 'assistant' : session.owner && session.owner === controllerId ? 'desk' : 'cli',
     workspace: (session.external ? session.binding?.workspace : session.latest?.task.workspace) || '',
-    done: session.done, failed: session.members.some(node => node.state === 'failed'),
+    done: session.done && !handedOff(session), failed: session.members.some(failedCall),
     stopped: !session.external && session.latest?.result?.outcome === 'cancelled',
     running: session.members.filter(node => node.latest?.state === 'running').length,
     waiting: waiting.filter(item => item.session === session.id).length, total: session.members.length
   }));
-  const failed = [...view.nodes.values()].filter(node => node.state === 'failed' && node !== view.assistant).map(node => ({
+  const failed = [...view.nodes.values()].filter(node => failedCall(node) && node !== view.assistant).map(node => ({
     agent: node.id, call: node.latest.id, provider: node.provider, name: node.name, workspace: node.latest.task.workspace || '',
     session: sessionOf.get(node.id)?.id || null, sessionName: sessionOf.get(node.id)?.name || ''
   }));

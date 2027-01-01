@@ -148,12 +148,29 @@ class Scanner:
                 mid = message.get("message_id", path.parent.name)
                 messages[mid] = {"id": mid, "message": message,
                                  "delivery": self.load(path.parent / "delivery.json")}
+        self.link_handoffs(calls)
         self.native_streams(calls)
         from .native_history import bound_conversations
         native = bound_conversations(agents)
         return {"home": str(self.home), "exists": self.home.is_dir(), "agents": agents, "native_conversations": native,
                 "calls": calls, "requests": requests, "messages": messages,
                 "warnings": self.warnings, "capture": settings(config)["capture"], "events": settings(config)}
+
+    def link_handoffs(self, calls):
+        for cid, source in calls.items():
+            if (source["result"] or {}).get("error_code") != "quota_exhausted":
+                continue
+            link = self.load(Path(source["directory"]) / "handoff.json") or {}
+            target_id = link.get("call_id")
+            target = calls.get(target_id) if isinstance(target_id, str) else None
+            controller = source["task"].get("controller_id")
+            # A reservation precedes runner startup. A retired attempt may also retain
+            # its backlink, so require both records and startup evidence in this frame.
+            if (controller and target and target_id != cid and
+                    target["task"].get("controller_id") == controller and
+                    target["task"].get("handoff_from") == cid and
+                    (target["handle"] or target["result"] is not None)):
+                source["handoff_to"] = target_id
 
     def native_streams(self, calls):
         """Calls show their agent's own session record (native_calls.applies).

@@ -88,7 +88,7 @@ function publish(value) {
   const session = settings.session || {};
   const sessionDefaults = { provider: session.provider || settings.provider || 'claude-code', model: session.model || '', effort: session.effort || '', workspace: session.workspace || settings.workspace || '' };
   const shellPreferences = Object.fromEntries(Object.entries(SHELL_PREFERENCES).map(([key, fallback]) => [key, preferences[key] ?? fallback]));
-  frame = { ...value, demo, theme: preferences.theme || 'system', python: preferences.python || i18n.t('自动检测'), assistantSettings: { provider: 'claude-code', ...settings, ready: !!controlHome && controlHome === value.data?.home && !controlError, busy: sending, error: controlError }, sessionDefaults, available: availability.get(value.data?.home) || null, skills: skillState.get(value.data?.home) || null, permissions: preferences.permissions || {}, language: i18n.language(), zoom: zoomFactor(), shell: { ...shellPreferences, packaged: app.isPackaged }, update: updater?.state() || null,
+  frame = { ...value, demo, startQuota:process.argv.includes('--quota'), theme: preferences.theme || 'system', python: preferences.python || i18n.t('自动检测'), assistantSettings: { provider: 'claude-code', ...settings, ready: !!controlHome && controlHome === value.data?.home && !controlError, busy: sending, error: controlError }, sessionDefaults, available: availability.get(value.data?.home) || null, skills: skillState.get(value.data?.home) || null, permissions: preferences.permissions || {}, language: i18n.language(), zoom: zoomFactor(), shell: { ...shellPreferences, packaged: app.isPackaged }, update: updater?.state() || null,
     rules: { path: preferencesPath ? rulesPath() : '', exists: ruleSet.exists, active: ruleSet.rules.length, disabled: ruleSet.disabled, errors: ruleSet.errors, log: ruleLog.slice(0, 12) } };
   if (win && !win.isDestroyed()) win.webContents.send('desk:frame', frame);
   desktop?.update(frame);
@@ -111,6 +111,10 @@ function ensureSkills(home, only) {
   return run;
 }
 async function runSkills(home, only) {
+  if (process.env.AUTOSWARM_DESK_MANAGE_SKILLS === '0') {
+    setSkills(home, {managed:false});
+    return refreshSkills(home);
+  }
   const errors = { ...(skillState.get(home)?.errors || {}) };
   await refreshSkills(home);
   for (const host of only ? [only] : SKILL_HOSTS) {
@@ -528,6 +532,22 @@ app.whenReady().then(async () => {
   }
   function handle(channel, fn) { ipcMain.handle(channel, (event, ...args) => { if (!trusted(event)) throw Error('Invalid sender'); return fn(...args); }); }
   handle('desk:initial', () => frame);
+  // Bind the edit and any delayed reply to the record directory that opened it.
+  handle('desk:dispatch', async (home, action, value) => {
+    if (demo || !controlHome || home !== controlHome || controlError) throw Error(controlError || i18n.t('请先连接本地记录目录'));
+    const token = generation;
+    let args, input = '';
+    if (action === 'load') args = ['desk', 'dispatch'];
+    else if (action === 'save' && value?.revision && value.settings) {
+      args = ['desk', 'dispatch', '--save'];
+      input = JSON.stringify(value);
+    } else if (action === 'quota') args = ['desk', 'quota'];
+    else if (action === 'preview' && typeof value === 'string' && value.length > 0) args = ['preview', '--role=' + value];
+    else throw Error('Invalid dispatch action');
+    const result = await cli(args, input, home);
+    if (token !== generation || home !== controlHome) throw Error(i18n.t('请先连接本地记录目录'));
+    return result;
+  });
   handle('desk:choose-home', async () => {
     const result = await dialog.showOpenDialog(win, { title: i18n.t('选择 AUTOSWARM_HOME 记录目录'), properties: ['openDirectory'], defaultPath: preferences.home });
     if (!result.canceled) { preferences.home = result.filePaths[0]; demo = false; save(); await connect(); }

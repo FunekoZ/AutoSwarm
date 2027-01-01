@@ -1,4 +1,8 @@
-# AutoSwarm Desk · 个人版
+[**原项目 · HKUDS/AutoSwarm**](https://github.com/HKUDS/AutoSwarm) · [原版 Desk 指南](https://github.com/HKUDS/AutoSwarm/blob/main/desktop/README.zh-CN.md) · [官方发行版](https://github.com/HKUDS/AutoSwarm/releases)
+
+# AutoSwarm · FunekoZ
+
+## 桌面端指南
 
 [English](README.md) · 中文
 
@@ -8,9 +12,9 @@ AutoSwarm 的桌面应用（Windows 和 macOS）：在一个窗口里和私人�
 
 Desk 只是 AutoSwarm CLI 的一个使用方。不装 Desk，AutoSwarm 照样以插件方式（Skill + CLI）在任意 Agent 里使用；两者的代码边界见 [docs/architecture.zh-CN.md](../docs/architecture.zh-CN.md) 的「插件核心与 Desk」。
 
-## 个人版快速开始
+## 从源码开始
 
-请先按照[个人版首页](../README.zh-CN.md#快速开始)安装当前分支并导入[八角色示例](../docs/examples/dispatch.json)。个人版从源码运行，上游安装包和自动更新提供原版 Desk。
+请先按照[本分支首页](../README.zh-CN.md#快速开始)安装当前分支并导入[八角色示例](../docs/examples/dispatch.json)。本分支从源码运行，上游安装包和自动更新提供原版 Desk。
 
 - 左侧「额度与用量」显示各订阅的余额及本机最近七天的 Token 记录。
 - 「设置 → 自动派发」编辑角色、候选、确认事项和停派线。派发预览只查询候选。

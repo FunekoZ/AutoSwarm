@@ -40,6 +40,8 @@ async function inside(page, label) {
   try {
     // 1. English by default; agent content is shown as written.
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'en-GB');
+    assert.equal(await page.title(), 'AutoSwarm · FunekoZ');
+    assert.equal(await page.locator('.brand-desk').textContent(), 'FunekoZ');
     assert.equal(await page.locator('aside .new-session .sidebar-text').innerText(), 'New session');
     assert.ok(await page.locator('aside .session-item', { hasText: '调研 Terminal' }).count(), 'Session titles are agent content and stay in their language');
     await openSettings(page);
@@ -82,6 +84,8 @@ async function inside(page, label) {
     assert.equal(stored().language, 'zh');
     assert.equal(await page.locator('#settings h2').innerText(), '连接与设置');
     assert.equal(await page.locator('aside .new-session .sidebar-text').innerText(), '新会话');
+    assert.equal(await page.title(), 'AutoSwarm · FunekoZ');
+    assert.equal(await page.locator('.brand-desk').textContent(), 'FunekoZ');
     await page.locator('[data-language="en"]').click();
     assert.equal(await page.locator('aside .new-session .sidebar-text').innerText(), 'New session');
 
@@ -108,6 +112,8 @@ async function inside(page, label) {
     await application.close();
     ({ application, page } = await launch());
     assert.equal(await page.locator('aside .new-session .sidebar-text').innerText(), '新会话');
+    assert.equal(await page.title(), 'AutoSwarm · FunekoZ');
+    assert.equal(await page.locator('.brand-desk').textContent(), 'FunekoZ');
     assert.equal(await main(), 1.25, 'Zoom is restored');
     await openSettings(page);
     assert.equal(await page.locator('.zoom-value').innerText(), '125%');

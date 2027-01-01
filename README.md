@@ -1,33 +1,36 @@
 <div align="center">
 
-<h1>
-  <img src="docs/assets/autoswarm/AutoSwarm-logo.png" width="48" height="48" align="absmiddle" alt="">
-  AutoSwarm Personal
-</h1>
+<h1><a href="https://github.com/HKUDS/AutoSwarm"><img src="docs/assets/autoswarm/AutoSwarm-logo.png" width="44" height="44" align="absmiddle" alt=""> HKUDS/AutoSwarm</a></h1>
 
-**Route work by role and available quota. Resume from a checkpoint when a subscription runs out.**
+**[Original AutoSwarm project](https://github.com/HKUDS/AutoSwarm)** · [Official releases](https://github.com/HKUDS/AutoSwarm/releases) · [Research paper](https://arxiv.org/abs/2610.33048)
 
-[简体中文](README.zh-CN.md) · [Quick start](#quick-start) · [Desktop](#personal-desk) · [Eight role guides](src/autoswarm/assets/references/roles.md) · [Upstream](https://github.com/HKUDS/AutoSwarm)
+[Zhonghang Li](https://github.com/LZH-YS1998) and [Zongwei Li](https://github.com/Zongwei9888) maintain the original project. The multi-agent runtime, messaging, approvals and desktop workspace come from HKUDS and the AutoSwarm contributors.
+
+</div>
+
+## AutoSwarm · FunekoZ
+
+This unofficial community fork builds on the original CLI, Skill and Desk with role-based dispatch, subscription quota checks and checkpoint handoffs.
+
+[简体中文](README.zh-CN.md) · [Quick start](#quick-start) · [Desktop](#desktop) · [Eight role guides](src/autoswarm/assets/references/roles.md)
 
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3674A7?logo=python&logoColor=white)](pyproject.toml)
 [![Desk from source](https://img.shields.io/badge/Desk-Build_from_source-4176E6?logo=electron&logoColor=white)](desktop/README.md)
 [![MIT License](https://img.shields.io/badge/License-MIT-238636)](LICENSE)
 
-</div>
-
 Codex has finished checking the navigation and edited `landing.css`. Then its subscription quota runs out. **Who checks the form on a narrow screen?**
 
-AutoSwarm Personal can hand the same assignment to another eligible agent. The new session gets the original request, a checkpoint and the same working directory. It checks the files before picking up the remaining steps. You can inspect both calls from one row in Desk.
+This fork can hand the same assignment to another eligible agent. The new session gets the original request, a checkpoint and the same working directory. It checks the files before picking up the remaining steps. You can inspect both calls from one row in Desk.
 
 <p align="center"><img src="docs/assets/personal/handoff-en.png" width="850" alt="Desk demo showing Codex handing a mobile layout check to Antigravity, with completed and pending steps"></p>
 
 <p align="center"><sub>Desk demo · Sample task and checkpoint · Automatic handoff requires an eligible replacement.</sub></p>
 
-This is [FunekoZ’s community fork](https://github.com/FunekoZ/AutoSwarm/tree/personal) of [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm). It keeps the upstream CLI, Skill and Desk, and adds a shared set of local dispatch rules. **Install this edition from the `personal` branch.** The installers in upstream Releases contain the original Desk.
+The official installers ship the original Desk. To try this fork, follow the source installation steps below.
 
 ## ✨ What changes in everyday use?
 
-| You want to… | What Personal does |
+| You want to… | How this fork helps |
 | --- | --- |
 | Give the right agent a job | Choose a role once. Rank candidates by priority and available subscription quota. Preview the winner and why others were skipped. |
 | Keep instructions focused | The lead sees eight short selection rules. A worker gets its own detailed guide and assignment. Edit either without maintaining a second prompt list. |
@@ -67,7 +70,9 @@ Look for `"decision": "lead"` and `"fallback": false`. Codex is listed as `disab
 
 Keep using the same `AUTOSWARM_HOME` for Desk, the CLI and Skill. Set it again in a new terminal. **Importing again replaces dispatch rules**, so merge edits before reimporting. The commands below use `autoswarm` from the activated virtual environment. You can also use the Python module invocation above.
 
-## Personal Desk
+<a id="personal-desk"></a>
+
+## Desktop
 
 From the repository root, use Node.js 22.12+ and the same terminal as above. The following launch skips automatic Skill installation and updates.
 
@@ -133,7 +138,7 @@ The checkpoint contains available plan steps, recent operation states and file p
 
 Use `--no-auto-handoff` to require review, `autoswarm handoff CALL_ID` to inspect a checkpoint, or `wait --peek` to observe without dispatching. Named calls, resumed sessions and native parent notifications do not automatically switch providers.
 
-**Try the demo** in Desk settings. Open the landing-page A/B session and expand its subtask. Demo mode uses sample data and keeps personal settings and quota queries offline.
+**Try the demo** in Desk settings. Open the landing-page A/B session and expand its subtask. Demo mode uses sample data and does not load your dispatch settings or query quotas.
 
 ## 🧰 Integration and project notes
 
@@ -142,7 +147,7 @@ Use `--no-auto-handoff` to require review, `autoswarm handoff CALL_ID` to inspec
 - [Contributing and local checks](CONTRIBUTING.md) · [License](LICENSE) · [Original project](https://github.com/HKUDS/AutoSwarm)
 
 <details>
-<summary>Use Personal as a Skill or update an existing installation</summary>
+<summary>Use this fork as a Skill or update an existing installation</summary>
 
 After installing the package, run `autoswarm setup --host codex` from the same environment, replacing `codex` with the intended host. This installs the Skill and its runtime. Use `--skill-dir PATH` for a separate copy and follow the returned host instructions. A host must support local command execution. Run `autoswarm agents` to check CLI discovery. A live `doctor --probe` consumes model calls.
 
@@ -153,7 +158,7 @@ To update, collect active tasks, preserve local edits, then run `git pull --ff-o
 <details>
 <summary>Supported agents and automatic routing</summary>
 
-You can target the following agents by name through AutoSwarm. Personal routes roles to the current host, Codex, Claude Code and Antigravity. Only a confirmed quota stop from Codex or Claude Code can trigger automatic handoff. See [provider capabilities](src/autoswarm/assets/references/agent-capabilities.md).
+You can target the following agents by name through AutoSwarm. This fork routes roles to the current host, Codex, Claude Code and Antigravity. Only a confirmed quota stop from Codex or Claude Code can trigger automatic handoff. See [provider capabilities](src/autoswarm/assets/references/agent-capabilities.md).
 
 <table width="100%">
   <tr>
@@ -184,7 +189,7 @@ You can target the following agents by name through AutoSwarm. Personal routes r
 
 ## 🙏 Acknowledgments
 
-[FunekoZ](https://github.com/FunekoZ) maintains this edition. Credit for the underlying agent runtime, communication protocols and Desk goes to the maintainers and contributors of [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm). The original [MIT license and copyright notice](LICENSE) are preserved.
+Thank you to the maintainers and contributors of [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm). [FunekoZ](https://github.com/FunekoZ) maintains this fork. The original [MIT license and copyright notice](LICENSE) are preserved.
 
 <details>
 <summary>Upstream contributors and paper citation</summary>

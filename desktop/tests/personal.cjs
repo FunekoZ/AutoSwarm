@@ -80,7 +80,7 @@ let app;
     await page.waitForSelector('.worker-scroll .q-link');
     assert.ok(await page.evaluate(async()=>window.desk.dispatch('other','load').then(()=>false,()=>true)));
     assert.deepEqual(errors,[]);
-    console.log('Personal Desk passed: quota, editor, role preview, saved config, checkpoint and demo isolation');
+    console.log('Desk dispatch checks passed: quota, editor, role preview, saved config, checkpoint and demo isolation');
   } finally {
     if(app) await app.close();
     if (path.dirname(scratch)===os.tmpdir() && path.basename(scratch).startsWith('desk-personal-')) {

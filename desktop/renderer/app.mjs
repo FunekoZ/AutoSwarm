@@ -426,7 +426,6 @@ setLanguage((() => { try { return new URLSearchParams(location.search).get('lang
 let zoomFactor = 1;
 /** Text in index.html that exists before the first render. */
 function applyStaticText() {
-  document.querySelector('.brand-desk').textContent = t('个人版');
   const set = (selector, attribute, text) => { for (const el of document.querySelectorAll(selector)) attribute ? el.setAttribute(attribute, text) : (el.textContent = text); };
   set('.titlebar-toggle', 'title', t('折叠或展开侧栏')); set('.titlebar-toggle', 'aria-label', t('折叠或展开侧栏'));
   set('[data-window="minimize"]', 'aria-label', t('最小化')); set('[data-window="maximize"]', 'aria-label', t('最大化')); set('[data-window="close"]', 'aria-label', t('关闭'));

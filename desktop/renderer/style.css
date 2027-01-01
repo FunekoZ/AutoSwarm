@@ -193,7 +193,7 @@ details > summary::-webkit-details-marker { display: none; }
 /* The official AutoSwarm logo, as an image wherever Desk shows its own mark. */
 .autoswarm-logo { flex: none; display: block; object-fit: contain; }
 .swarm-pill.is-off .autoswarm-logo { filter: grayscale(1); opacity: .5; }
-.brand-desk { padding: 0 5px; border-radius: var(--r-xs); background: var(--text); color: var(--bg); font-size: 9.5px; font-weight: 700; line-height: 15px; letter-spacing: .08em; text-transform: uppercase; }
+.brand-desk { padding: 0 5px; border-radius: var(--r-xs); background: var(--text); color: var(--bg); font-size: 9.5px; font-weight: 700; line-height: 15px; letter-spacing: .08em; }
 .window-buttons { margin-left: auto; display: flex; align-self: stretch; -webkit-app-region: no-drag; }
 .window-buttons button { width: 46px; display: flex; align-items: center; justify-content: center; }
 .window-buttons button:hover { background: var(--hover); }
@@ -1277,7 +1277,7 @@ button.meta-chip:hover { background: var(--fill-strong); color: var(--text); }
 .markdown code[data-path]:hover { color: var(--accent-text); }
 @media (max-width: 900px) { .preview-pane { position: absolute; z-index: 30; inset: 0 0 0 auto; width: 100% !important; max-width: none; min-width: 0; } }
 
-/* Personal dispatch. Keep the same surfaces and type scale as Desk. */
+/* Role-based dispatch. Keep the same surfaces and type scale as Desk. */
 @media (min-width: 980px) {
   .worker-row.with-handoff { grid-template-columns: 30px minmax(0, 1.1fr) minmax(0, 1.25fr) minmax(0, 1fr) 54px 18px; }
 }

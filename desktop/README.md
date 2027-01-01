@@ -1,4 +1,8 @@
-# AutoSwarm Desk · Personal
+[**Original project · HKUDS/AutoSwarm**](https://github.com/HKUDS/AutoSwarm) · [Original Desk guide](https://github.com/HKUDS/AutoSwarm/blob/main/desktop/README.md) · [Official releases](https://github.com/HKUDS/AutoSwarm/releases)
+
+# AutoSwarm · FunekoZ
+
+## Desktop guide
 
 English · [中文](README.zh-CN.md)
 
@@ -8,9 +12,9 @@ AutoSwarm's desktop app for Windows and macOS: talk to a private assistant and s
 
 Desk is just one user of the AutoSwarm CLI. Without Desk, AutoSwarm still works as a plugin (Skill + CLI) inside any agent; the boundary between the two is described in "Plugin core and Desk" in [docs/architecture.md](../docs/architecture.md).
 
-## Personal quick start
+## Source installation
 
-Follow the [Personal quick start](../README.md#quick-start) to install this branch and import the [eight-role example](../docs/examples/dispatch.json). Run this edition from source. Upstream installers and updates distribute the original Desk.
+Follow the [source installation guide](../README.md#quick-start) to install this branch and import the [eight-role example](../docs/examples/dispatch.json). Run this edition from source. Upstream installers and updates distribute the original Desk.
 
 - **Quota and usage** shows provider balances and seven days of local token usage.
 - **Settings → Auto dispatch** manages roles, models, confirmation rules and limits. Previewing a role does not send a task.

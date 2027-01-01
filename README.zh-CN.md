@@ -1,32 +1,35 @@
 <div align="center">
 
-<h1>
-  <img src="docs/assets/autoswarm/AutoSwarm-logo.png" width="48" height="48" align="absmiddle" alt="">
-  AutoSwarm 个人版
-</h1>
+<h1><a href="https://github.com/HKUDS/AutoSwarm"><img src="docs/assets/autoswarm/AutoSwarm-logo.png" width="44" height="44" align="absmiddle" alt=""> HKUDS/AutoSwarm</a></h1>
 
-**按角色派活，按额度选人，额度耗尽后从断点继续。**
+**[AutoSwarm 原项目](https://github.com/HKUDS/AutoSwarm)** · [官方发行版](https://github.com/HKUDS/AutoSwarm/releases) · [原论文](https://arxiv.org/abs/2610.33048)
 
-[English](README.md) · [快速开始](#快速开始) · [个人版 Desk](#个人版-desk) · [八份角色职责](src/autoswarm/assets/references/roles.md) · [上游项目](https://github.com/HKUDS/AutoSwarm)
+原项目由 [Zhonghang Li](https://github.com/LZH-YS1998) 和 [Zongwei Li](https://github.com/Zongwei9888) 维护。感谢 HKUDS 团队和贡献者提供多智能体协作、通信、审批与桌面工作区。
+
+</div>
+
+## AutoSwarm · FunekoZ
+
+这是一个非官方社区分支，沿用原版的 CLI、Skill 和 Desk。主智能体可以按角色和订阅额度选人，任务断额后还能从断点继续。
+
+[English](README.md) · [快速开始](#快速开始) · [桌面端](#桌面端) · [八份角色职责](src/autoswarm/assets/references/roles.md)
 
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3674A7?logo=python&logoColor=white)](pyproject.toml)
 [![Desk from source](https://img.shields.io/badge/Desk-Build_from_source-4176E6?logo=electron&logoColor=white)](desktop/README.zh-CN.md)
 [![MIT License](https://img.shields.io/badge/License-MIT-238636)](LICENSE)
 
-</div>
-
 Codex 已经检查完导航和按钮，也改了 `landing.css`。这时订阅额度耗尽，**剩下的窄屏表单谁来检查？**
 
-如果还有符合条件的候选，AutoSwarm 个人版会把原任务和断点交给新会话。接手方在原工作目录先核对文件，再继续剩余步骤。打开 Desk 里的同一条子任务，就能查看两次调用和交接记录。
+如果还有符合条件的候选，系统会把原任务和断点交给新会话。接手方在原工作目录先核对文件，再继续剩余步骤。打开 Desk 里的同一条子任务，就能查看两次调用和交接记录。
 
 <p align="center"><img src="docs/assets/personal/handoff-zh.png" width="850" alt="Desk 示例中，Codex 将移动端布局检查交给 Antigravity，展开后可查看已完成和待处理步骤"></p>
-<p align="center"><sub>个人版 Desk 演示任务 · 自动接续需要有权限匹配、额度可用的接手方。</sub></p>
+<p align="center"><sub>Desk 演示任务 · 自动接续需要有权限匹配、额度可用的接手方。</sub></p>
 
-这是 [FunekoZ](https://github.com/FunekoZ) 基于 [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm) 维护的社区分支。沿用上游 CLI、Skill 和桌面端，增加一套三者共用的本地派发规则。**个人版请从 `personal` 分支安装。** 上游发布的安装包提供原版 Desk。
+官方安装包提供原版 Desk。要试用本分支，请按下方步骤从源码安装。
 
-## ✨ 个人版能帮你做什么
+## ✨ 派发与接续
 
-| 场景 | 个人版的处理方式 |
+| 场景 | 本分支的处理方式 |
 | --- | --- |
 | 每次派活都要挑模型 | 给角色排好候选和优先级。派发前可以预览谁会接手、其他人为什么被跳过。 |
 | 希望分工明确，又不想每次塞进八份提示词 | 主智能体先读八条启用条件。选定角色后再读对应细则，执行者只接收自己的职责和任务所需信息。 |
@@ -66,7 +69,9 @@ export AUTOSWARM_HOME="$HOME/.autoswarm-personal"
 
 Desk、CLI 和 Skill 应指向同一份 `AUTOSWARM_HOME`。新开终端时请重新设置这个环境变量。**重复导入会更新派发规则**，保留已有修改时请先合并配置。后文的 `autoswarm` 命令可在激活虚拟环境后使用，也可替换成上面的 Python 模块调用。
 
-## 个人版 Desk
+<a id="个人版-desk"></a>
+
+## 桌面端
 
 在同一个终端、仓库根目录下操作。桌面端需要 Node.js 22.12.0 以上版本。以下启动方式关闭了 Skill 的自动安装和更新。
 
@@ -96,7 +101,7 @@ npm start -- --quota
 
 左侧「额度与用量」显示各平台的余额、重置时间和本周期平均消耗速度。Antigravity 的 Gemini 和第三方模型分开计算。近七天的 Token 用量来自本机日志，读取不全时会标明「部分记录」并隐藏日均值。套餐余额只取平台读数。
 
-<p align="center"><img src="docs/assets/personal/quota-zh.png" width="820" alt="个人版 Desk 分别展示五小时和每周套餐余额，以及近七天本机 Token 统计"></p>
+<p align="center"><img src="docs/assets/personal/quota-zh.png" width="820" alt="Desk 分别展示五小时和每周套餐余额，以及近七天本机 Token 统计"></p>
 <p align="center"><sub>截图使用示例额度和用量数据。</sub></p>
 
 ### 设置不同角色的选人规则
@@ -151,9 +156,9 @@ autoswarm preview --role ordinary
 </details>
 
 <details>
-<summary>上游支持的 Agent 与个人版自动选人的范围</summary>
+<summary>上游支持的 Agent 与本分支自动选人的范围</summary>
 
-上游的点名派发支持下列工具。个人版自动选人支持同端、Codex、Claude Code 和 Antigravity。自动断额接续只由 Codex 或 Claude Code 的明确断额事件触发。各平台的数据范围见[能力说明](src/autoswarm/assets/references/agent-capabilities.md)。
+上游的点名派发支持下列工具。本分支自动选人支持同端、Codex、Claude Code 和 Antigravity。自动断额接续只由 Codex 或 Claude Code 的明确断额事件触发。各平台的数据范围见[能力说明](src/autoswarm/assets/references/agent-capabilities.md)。
 
 <table width="100%">
   <tr>
@@ -184,7 +189,7 @@ autoswarm preview --role ordinary
 
 ## 🙏 致谢
 
-个人版由 [FunekoZ](https://github.com/FunekoZ) 维护。感谢 [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm) 的维护者和贡献者提供多智能体协作、通信和桌面端基础。保留上游 [MIT 许可与原始版权声明](LICENSE)。
+感谢 [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm) 的维护者和所有贡献者。本分支由 [FunekoZ](https://github.com/FunekoZ) 维护，保留上游 [MIT 许可与原始版权声明](LICENSE)。
 
 <details>
 <summary>上游贡献者与论文引用</summary>

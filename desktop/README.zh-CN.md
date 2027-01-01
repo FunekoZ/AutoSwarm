@@ -1,95 +1,34 @@
-[**原项目 · HKUDS/AutoSwarm**](https://github.com/HKUDS/AutoSwarm) · [原版 Desk 指南](https://github.com/HKUDS/AutoSwarm/blob/main/desktop/README.zh-CN.md) · [官方发行版](https://github.com/HKUDS/AutoSwarm/releases)
+**原项目 [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm)** · [原版 Desk 指南](https://github.com/HKUDS/AutoSwarm/blob/main/desktop/README.zh-CN.md) · [从源码运行](https://github.com/HKUDS/AutoSwarm/blob/main/desktop/README.zh-CN.md#开始使用)
 
 # AutoSwarm · FunekoZ
 
-## 桌面端指南
+[English](README.md) · [返回分支首页](../README.zh-CN.md)
 
-[English](README.md) · 中文
+## 设置 → 自动派发
 
-AutoSwarm 的桌面应用（Windows 和 macOS）：在一个窗口里和私人助理对话、直接开主会话，看各个 Agent 如何分工协作，处理它们的审批和提问，并在需要你时收到通知。
+- **角色与模型**　改「启用条件」会更新主智能体看到的选角说明。改「详细职责」只影响当前角色。秘书可以分别设置同端优先和整组派发优先。
+- **先问我**　把需要事先确认的事项交给主智能体。原生权限审批与付费确认仍单独生效。
+- **额度停派线**　按额度池设置五小时和每周的最低剩余百分比。
+- **派发预览**　保存规则后，选一个角色查看当前首选、备选和跳过原因。
 
-![AutoSwarm Desk：Codex 主控一次发布，六个 Agent 分头处理](../docs/assets/desk/desk-zh.png)
+![示例配置中的普通任务候选和同端回退](../docs/assets/personal/roles-zh.png)
 
-Desk 只是 AutoSwarm CLI 的一个使用方。不装 Desk，AutoSwarm 照样以插件方式（Skill + CLI）在任意 Agent 里使用；两者的代码边界见 [docs/architecture.zh-CN.md](../docs/architecture.zh-CN.md) 的「插件核心与 Desk」。
+## 额度与用量
 
-## 从源码开始
+左侧栏显示各订阅的剩余额度、重置时间和本周期平均消耗速度。Antigravity 的 Gemini 和第三方模型分开计算。近七天的 Token 用量来自本机日志，读取不全时标记「部分记录」，不据此推算套餐余额。
 
-请先按照[本分支首页](../README.zh-CN.md#快速开始)安装当前分支并导入[八角色示例](../docs/examples/dispatch.json)。本分支从源码运行，上游安装包和自动更新提供原版 Desk。
+![使用示例数据展示订阅额度和近七天本机用量](../docs/assets/personal/quota-zh.png)
 
-- 左侧「额度与用量」显示各订阅的余额及本机最近七天的 Token 记录。
-- 「设置 → 自动派发」编辑角色、候选、确认事项和停派线。派发预览只查询候选。
-- 子任务遇到额度中断时，展开查看断点和接手方。演示空间的「落地页改版 A/B」使用示例记录。
+## 子任务接续记录
 
-让 CLI 和 Desk 使用相同的 `AUTOSWARM_HOME`。首次试用可设 `AUTOSWARM_DESK_MANAGE_SKILLS=0`，避免自动安装和更新宿主的 Skill。演示空间不会读取真实派发配置。
+子任务列表把原任务和接手方放在同一行。展开可以看断额原因、计划和文件路径，也可以跳回原任务。查看记录不会启动接续。演示空间的「落地页改版 A/B」包含[接续示例](../docs/assets/personal/handoff-zh.png)。
 
-**从源码运行**（Node.js 22.12.0+、Python 3.10+）：
+## 接入自己的订阅
 
-```powershell
-cd desktop
-npm ci
-npm start                                  # 或 npm start -- --home="D:\AutoSwarm records"
-npm run demo                               # 演示数据，不连接真实 Agent
-```
+[示例配置](../docs/examples/dispatch.json)默认关闭外部工具。导入后，普通任务的预览会选中同端候选，由主智能体用当前工具安排执行。
 
-源码运行时依次尝试 `AUTOSWARM_DESK_PYTHON`、`python`、`py -3`、uv 的 Python（macOS 上是 `python3`、`python`、uv 的 Python，并跳过低于 3.10 的版本）；也可在设置里选择。只想看界面时，先运行 `npm run build`，再用浏览器打开 `renderer/index.html`（示例数据）。
+1. 将示例配置复制到仓库外。按实际安装情况启用 `tools` 下的 `codex`、`agy` 或 `claude`，将对应的 `enabled` 设为 `true`。确认使用订阅后才将 `billing` 设为 `"plan"`。Claude Code 还需要有效的 statusLine 读数。
+2. 将 `roles[].models` 改成对应 CLI 可用的型号或系列。要自动接续，需为同一角色配置另一位有可用额度、能保留权限的外部候选。
+3. 用 `autoswarm config --import-dispatch PATH` 导入，确保 CLI、Skill 和 Desk 指向同一个 `AUTOSWARM_HOME`。重复导入会更新已有规则，请先合并本地修改。
 
-## 主要功能
-
-- **私人助理**：可随时换 Agent。每个 Agent 各有一个助理会话，换回来接着聊；新换的 Agent 能看到之前各会话的标题和会话 ID，需要时读取它们最近的内容。
-- **新会话**：选择主 Agent、工作目录、模型和思考强度（列表由各 Agent 自己报告，打开菜单即显示上次的列表并在后台刷新，也可手动刷新）、权限级别（默认跟随 Agent 自己的设置，也可以选它自己的某个模式，用各家自己的名称；有权限开关的 Agent 都能设：Claude Code、Codex、Cursor、CodeBuddy、Kimi、Copilot、Hermes、DSH、Grok、OpenCode、Antigravity），以及 AutoSwarm 开关（第一次选中某个 Agent 时自动为它安装 Skill）。
-- **图片和文件**：在任何输入框里粘贴、拖入或点回形针添加。附件随记录保存；能直接看图的 Agent 直接看到图片，其他 Agent 会被告知保存位置。主 Agent 在派活时写上附件路径，就能把它交给子 Agent。
-- **会话与子任务**：侧栏列出主会话，子任务在所属会话的子任务栏里。运行中显示 Agent 的文字，工具调用折叠成一行；结束后只留最终回复。回复里的链接（网页、Markdown、HTML、PDF、文件）在右侧面板的标签页里打开。
-- **审批与提问**：卡片写清要运行的命令或要改的文件。子 Agent 的请求先由派它的主 Agent 决定，拿不准时才问你；Desk 不会替你批准。
-- **直接对话**：给主会话或任一子任务发消息，运行中也可以插话，或停止整个会话。
-- **托盘与通知**：有事等你、会话完成或失败时通知；可开机启动到托盘。macOS 上图标在菜单栏，待处理数量显示在 Dock 图标上。
-- **触发规则**：在设置里创建 `triggers.json`，按「什么时候 + 做什么」写规则，例如 Codex 等你批准时弹出写清会话的通知、外部会话完成时不弹通知、会话失败时请私人助理查明原因。
-- **设置**：中文/英文、缩放（Ctrl + = / −，macOS 上用 ⌘）、深浅色、过程记录另存、Python 解释器、演示空间（横幅或右上角可随时退出）。
-
-侧栏「工作区」和新会话的目录菜单会自动发现[14 个 Agent](../docs/agent-workspaces.md) 保存的本地项目，包括 Antigravity。相同路径只显示一次，重名项目会标注目录。
-默认展示 6 个项目，每次再展开 12 个，可随时收起。最近使用的项目优先，侧栏保留正在运行和当前选中的项目。
-输入项目名或路径可搜索全部项目，侧栏还能按 Agent 筛选。选择目录后可用任意主 Agent 新建会话，不导入历史对话。
-
-## 支持的 Agent
-
-Claude Code、Codex、Cursor、OpenCode、Copilot CLI、Muse、CodeBuddy、Hermes、Nanobot、DeepSeek Harness、Grok Build、Kimi Code、Antigravity、JiuwenSwarm。
-
-- 模型列表向各 Agent 询问，不调用模型：官方登录列出账号下的模型，自己配了 API 的列出配置的模型。Muse 没有列表，可直接填写。
-- 首次读取较慢的 Agent（CodeBuddy 约一分钟）之后会缓存。
-- 每个 Agent 默认跟随它自己的设置；在设置 → Agent 权限里可以给每个 Agent 选它自己的模式，或一键全部设为自动（用各家自己的自动审核；Cursor、DSH、Hermes、Copilot、Grok、OpenCode 在 Desk 里没有自动审核，会设为不询问）。Nanobot 和 Muse 沿用自己的设置。
-- Codex 使用 Windows 沙箱时，派子任务的命令需要在沙箱外运行，会经它自己的提权流程询问你。
-
-## 数据与安全
-
-- Desk 不复制各 Agent 的完整历史：每次调用的过程直接读取该 Agent 自己的会话记录。只有读不了的调用（OpenCode 1；用低于 3.14、没有 zstd 的 Python 时的 DeepSeek Harness）由 AutoSwarm 在运行时保存到 `calls/<id>/events.jsonl`（单个调用超过 64 MB 后不再保存）。
-- 偏好和 `triggers.json` 保存在 Desk 的数据目录（路径显示在设置的「触发规则」里）；记录目录只由 AutoSwarm 写入。
-- 界面进程没有 Node 权限，只能调用固定的几个操作；回复内容经过清理后显示；右侧面板里的网页没有任何权限；Desk 不会自动批准任何请求。
-- 在 Windows 上，Desk 启动 Agent 时会补上注册表里当前的用户环境，所以之后才装的 Agent、之后才设置的 API 密钥不需要重新登录就能用。
-- 在 macOS 上，Desk 启动 Agent 时会读取登录 shell 的环境：以它的 PATH 为准，并补上 Desk 没有的变量（例如配置文件里导出的 API 密钥）。
-
-## 工作方式
-
-`electron/main.cjs` 启动 `python -m autoswarm.desk.watch`，按行接收记录快照交给界面；新建会话、发消息、审批等所有操作都通过 AutoSwarm CLI（`autoswarm desk …` 等命令）完成，Desk 不直接写记录目录。没有 HTTP 服务或数据库，关闭窗口即结束监听进程。
-
-## 开发与测试
-
-```powershell
-npm test                 # 单元测试
-npm run test:ui          # 其余 Electron 测试：browser visual theme assistant settings preview demo models p2 p3 p4 swarm
-npm run pack             # dist/win-unpacked/AutoSwarm Desk.exe
-npm run dist             # dist/ 里的安装程序和 ZIP
-npm run release          # 先 dist，再把一次 GitHub Release 要上传的文件放进 dist/release
-npm run pack:mac         # 在 Mac 上：dist/mac-arm64 和 dist/mac（Intel）里的 AutoSwarm Desk.app
-npm run dist:mac         # 在 Mac 上：dist/ 里 Apple 芯片和 Intel 的 dmg 与 ZIP（只要一种：npm run dist:mac -- arm64）
-npm run release:mac      # 先 dist:mac，再把同一个版本的 Mac 文件放进 dist/release-mac
-npm run screenshots      # 生成 docs/assets/desk 里的 README 截图（场景在 scripts/readme-scene.mjs）
-```
-
-- 发布 Desk 时，同步更新 `package.json` 和 `package-lock.json` 的版本号，然后推送 `desk-v<版本>` 标签。`Desk release` 工作流会构建并测试 Windows x64、Apple 芯片 Mac 和 Intel Mac 安装包。三组都通过后才创建同一份发布草稿。核对 9 个文件和版本说明后，发布并设为最新版本。
-
-- 同一版本应包含 5 个 Windows 文件和 4 个 Mac 文件。安装程序和 `AutoSwarm-Desk-Update.exe` 内容相同，分别用于[统计手动下载和自动更新](../docs/download-statistics.md)。Windows 自动更新还需要 `.blockmap` 和 `latest.yml`。Mac 版会提示下载对应架构的 DMG，应用沿用 ad hoc 签名。如需本地构建，在 Windows 运行 `npm run release`，在 Mac 运行 `npm run release:mac`。`npx electron scripts/make-mac-icons.cjs` 可从 logo 重新生成菜单栏图标和 `packaging/icon.icns`。
-
-- 修改 `renderer/*.mjs` 后 `npm run build`（启动、测试、打包会自动执行）。
-- 设置 `DESK_EXECUTABLE` 指向打包后的 exe（macOS 上是 `AutoSwarm Desk.app/Contents/MacOS/AutoSwarm Desk`），可用同一套 Electron 测试验证安装包；测试使用临时的记录目录和偏好目录。
-- Desk 正从 `dist/win-unpacked` 运行时不要打包，否则会清空正在使用的文件夹。
-- Desk 后端的 Python 测试在仓库的 `tests/desk/`，随 `python -m unittest discover -s tests` 一起运行。
-- 厂商图标的来源与许可见 [docs/assets/agents/NOTICE.md](../docs/assets/agents/NOTICE.md)，打包时放在 `resources/third-party/agent-icons/`。本项目使用仓库根目录的 MIT License。
+在本分支的 `desktop` 目录执行 `npm start -- --quota` 可直接进入额度页。设置环境变量 `AUTOSWARM_DESK_MANAGE_SKILLS=0` 可关闭 Desk 的 Skill 自动安装和更新。

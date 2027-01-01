@@ -1,93 +1,34 @@
-[**Original project · HKUDS/AutoSwarm**](https://github.com/HKUDS/AutoSwarm) · [Original Desk guide](https://github.com/HKUDS/AutoSwarm/blob/main/desktop/README.md) · [Official releases](https://github.com/HKUDS/AutoSwarm/releases)
+**Original project [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm)** · [Original Desk guide](https://github.com/HKUDS/AutoSwarm/blob/main/desktop/README.md) · [Build from source](https://github.com/HKUDS/AutoSwarm/blob/main/desktop/README.md#getting-started)
 
 # AutoSwarm · FunekoZ
 
-## Desktop guide
+[简体中文](README.zh-CN.md) · [Back to the fork overview](../README.md)
 
-English · [中文](README.zh-CN.md)
+## Settings → Auto dispatch
 
-AutoSwarm's desktop app for Windows and macOS: talk to a private assistant and start main conversations in one window, see how your agents split and share the work, answer their approvals and questions, and get notified when something needs you.
+- **Roles and models** — Edit when the lead should use a role or open Instructions to change only that worker’s duties. The secretary has separate preferences for same-host coordination and group dispatch.
+- **Ask me first** — Tell the lead which decisions need your input. Native permissions and billing approvals still apply separately.
+- **Quota limits** — Set a minimum remaining percentage for each pool’s five-hour and weekly windows.
+- **Preview** — Save your rules and pick a role to see the first choice, alternatives and reasons for skipping candidates.
 
-![AutoSwarm Desk: Codex leads a release while six other agents work on its parts](../docs/assets/desk/desk-en.png)
+![General work with a Codex candidate and a same-host fallback in an example configuration](../docs/assets/personal/roles-en.png)
 
-Desk is just one user of the AutoSwarm CLI. Without Desk, AutoSwarm still works as a plugin (Skill + CLI) inside any agent; the boundary between the two is described in "Plugin core and Desk" in [docs/architecture.md](../docs/architecture.md).
+## Quota and usage
 
-## Source installation
+Open **Quota and usage** in the sidebar to compare balances, reset times and average usage rates for the current window. Antigravity’s Gemini and third-party models have separate pools. The seven-day token table uses local logs and marks partial reads. Only provider readings determine the subscription balance.
 
-Follow the [source installation guide](../README.md#quick-start) to install this branch and import the [eight-role example](../docs/examples/dispatch.json). Run this edition from source. Upstream installers and updates distribute the original Desk.
+![Example subscription balances and seven days of sample token usage](../docs/assets/personal/quota-en.png)
 
-- **Quota and usage** shows provider balances and seven days of local token usage.
-- **Settings → Auto dispatch** manages roles, models, confirmation rules and limits. Previewing a role does not send a task.
-- Expand a handed-off subtask to see its checkpoint and replacement. The landing-page A/B session in the demo contains a sample handoff.
+## Handoff history
 
-Point Desk and the CLI at the same `AUTOSWARM_HOME`. Set `AUTOSWARM_DESK_MANAGE_SKILLS=0` to skip automatic Skill installs and updates during a trial. Demo mode does not load personal dispatch settings.
+Desk groups the original assignment and its replacement in one subtask row. Expand it to inspect the quota stop, plan and file paths or return to the original task. Viewing history never starts a handoff. The landing-page A/B session in demo mode includes a [sample handoff](../docs/assets/personal/handoff-en.png).
 
-**From source** (Node.js 22.12.0+, Python 3.10+):
+## Connect your own subscriptions
 
-```powershell
-cd desktop
-npm ci
-npm start                                  # or npm start -- --home="D:\AutoSwarm records"
-npm run demo                               # sample data, no real agents
-```
+The [example configuration](../docs/examples/dispatch.json) starts with external providers disabled. The preview for general work selects the lead’s own host, which handles local delegation.
 
-From source, Desk tries `AUTOSWARM_DESK_PYTHON`, `python`, `py -3` and uv's Python in turn (on macOS `python3`, `python` and uv's, skipping any older than 3.10); one can also be chosen in Settings. To look at the interface only, run `npm run build` and open `renderer/index.html` in a browser (sample data).
+1. Copy the example outside the repository. Under `tools`, set `enabled` to `true` for the installed providers you want to use (`codex`, `agy` or `claude`). Set `billing` to `"plan"` only for a confirmed subscription. Claude Code also requires a valid statusLine reading.
+2. Set `roles[].models` to model IDs or families available through each CLI. Automatic handoff requires another external candidate for the role with sufficient quota and compatible permissions.
+3. Run `autoswarm config --import-dispatch PATH` to import your copy. Use the same `AUTOSWARM_HOME` for the CLI, Skill and Desk. Merge any local changes before reimporting because imports update existing rules.
 
-## Features
-
-- **Private assistant**: change its agent at any time. Each agent has its own assistant conversation, which continues when you switch back; an agent you switch to is given the titles and session IDs of the earlier conversations and reads their latest exchanges when needed.
-- **New conversations**: choose the main agent, the working directory, the model and reasoning effort (lists the agents report themselves: the menu shows the last list at once and reads it again in the background; it can also be refreshed), the permission level (Follow, the agent's own settings, by default, or one of its own modes, named as the agent names them; set for every agent with permission switches: Claude Code, Codex, Cursor, CodeBuddy, Kimi, Copilot, Hermes, DSH, Grok, OpenCode, Antigravity) and the AutoSwarm switch (an agent gets the Skill installed the first time it is chosen).
-- **Images and files**: paste, drop or attach them in any message box. They are saved with the records; agents that accept images see them directly, the others are told where they are saved. A main agent hands one to a worker by naming its path.
-- **Projects from agents**: Desk finds saved local folders from [14 agents](../docs/agent-workspaces.md), including Antigravity. The sidebar and new-session picker show six projects first, with 12 more per click. Recent projects come first and active projects stay visible. Search the full list by name or path, or filter the sidebar by agent. Pick a folder to start a new session with any main agent. Desk does not import conversations.
-- **Conversations and workers**: the sidebar lists main conversations; workers appear in their conversation's worker panel. While an agent runs, its text is shown and tool calls fold into one row; when it finishes, only the final reply stays. Links in replies (web pages, Markdown, HTML, PDF, files) open in tabs in the side panel.
-- **Approvals and questions**: cards show the command to run or the file to change. A worker's requests go first to the agent that started it, which asks you when unsure; Desk never approves for you.
-- **Direct messages**: write to a main conversation or any worker, also while it runs, or stop a whole conversation.
-- **Tray and notifications**: notified when something waits for you or a conversation finishes or fails; can start in the tray at login. On macOS the icon sits in the menu bar and the count on the Dock icon.
-- **Trigger rules**: create `triggers.json` in Settings and write rules as "when + what", for example a notification naming the conversation when Codex waits for approval, no notification when an external conversation finishes, or asking the private assistant to find out why a conversation failed.
-- **Settings**: English/Chinese, zoom (Ctrl + = / −, ⌘ on macOS), light/dark, keeping process events, the Python interpreter, and a demo space (left from its banner or the top right at any time).
-
-## Supported agents
-
-Claude Code, Codex, Cursor, OpenCode, Copilot CLI, Muse, CodeBuddy, Hermes, Nanobot, DeepSeek Harness, Grok Build, Kimi Code, Antigravity, JiuwenSwarm.
-
-- Model lists are asked of each agent, without a model call: an official login lists that account's models, an agent configured with your own API lists the configured models. Muse has no list; type the model instead.
-- Agents slow to list their models the first time (CodeBuddy takes about a minute) are cached afterwards.
-- Every agent starts by following its own settings; Settings → Agent permissions can choose one of its own modes per agent, or set every agent to its automatic mode at once (its own automatic review; Cursor, DSH, Hermes, Copilot, Grok and OpenCode have none in Desk and stop asking). Nanobot and Muse keep their own settings.
-- When Codex uses its Windows sandbox, the command that starts workers must run outside the sandbox, which Codex asks you about through its own escalation.
-
-## Data and security
-
-- Desk never copies agents' full histories: each call's process is read from that agent's own session records. Only calls Desk cannot read (OpenCode 1; DeepSeek Harness with a Python below 3.14, which lacks zstd) are kept by AutoSwarm while they run in `calls/<id>/events.jsonl` (up to 64 MB per call).
-- Preferences and `triggers.json` live in Desk's data folder (its path is shown under Trigger rules in Settings); only AutoSwarm writes the record directory.
-- The interface has no Node access and can call only a fixed set of operations; replies are sanitized before display; pages in the side panel get no permissions; Desk never approves a request automatically.
-- On Windows, Desk adds the current user environment from the registry when it starts agents, so agents installed or API keys set after Desk started work without signing out.
-- On macOS, Desk asks your login shell for its environment when it starts agents: its PATH comes first, and variables Desk lacks (such as API keys your profile exports) are added.
-
-## How it works
-
-`electron/main.cjs` starts `python -m autoswarm.desk.watch` and passes the record snapshots it prints to the interface. Every action (new conversations, messages, approvals and so on) goes through the AutoSwarm CLI (`autoswarm desk …` and the other commands); Desk never writes the record directory itself. There is no HTTP service or database, and closing the window ends the watcher.
-
-## Development and tests
-
-```powershell
-npm test                 # unit tests
-npm run test:ui          # other Electron tests: browser visual theme assistant settings preview demo models p2 p3 p4 swarm
-npm run test:workspaces  # native project discovery and cross-agent folder selection (isolated fixtures)
-npm run pack             # dist/win-unpacked/AutoSwarm Desk.exe
-npm run dist             # installer and ZIP in dist/
-npm run release          # dist, then the files of one GitHub Release in dist/release
-npm run pack:mac         # on a Mac: dist/mac-arm64 and dist/mac (Intel) with AutoSwarm Desk.app
-npm run dist:mac         # on a Mac: dmg and ZIP for Apple silicon and Intel in dist/ (npm run dist:mac -- arm64 for one)
-npm run release:mac      # dist:mac, then the Mac files of the same release in dist/release-mac
-npm run screenshots      # the README screenshots in docs/assets/desk (scene: scripts/readme-scene.mjs)
-```
-
-- To release Desk, bump the version in `package.json` and `package-lock.json`, then push `desk-v<version>`. The `Desk release` workflow builds and tests Windows x64, Apple silicon and Intel Mac packages. It creates a single draft only after all three jobs pass. Check the nine files and release notes before publishing the draft as latest.
-
-- Keep all five Windows files and the four Mac files together. The installer and `AutoSwarm-Desk-Update.exe` are identical so [download statistics](../docs/download-statistics.md) can count manual downloads and updates separately. Windows updates also require the `.blockmap` and `latest.yml`. Mac users get a download prompt for their architecture’s DMG. The apps use ad hoc signing. To rebuild locally, use `npm run release` on Windows and `npm run release:mac` on a Mac. Run `npx electron scripts/make-mac-icons.cjs` to redraw the menu bar icons and `packaging/icon.icns` from the logo.
-
-- Run `npm run build` after changing `renderer/*.mjs` (start, test and pack run it automatically).
-- Set `DESK_EXECUTABLE` to a packaged exe (on macOS, `AutoSwarm Desk.app/Contents/MacOS/AutoSwarm Desk`) to run the same Electron tests against the package; tests use temporary record and preference folders.
-- Do not pack while Desk runs from `dist/win-unpacked`: packing empties that folder.
-- Python tests of the Desk backend are in the repository's `tests/desk/` and run with `python -m unittest discover -s tests`.
-- Sources and licenses of the agent icons: [docs/assets/agents/NOTICE.md](../docs/assets/agents/NOTICE.md), included in the package under `resources/third-party/agent-icons/`. This project uses the MIT License in the repository root.
+Run `npm start -- --quota` from this branch’s `desktop` directory to open the quota page. Set `AUTOSWARM_DESK_MANAGE_SKILLS=0` to skip automatic Skill installation and updates.

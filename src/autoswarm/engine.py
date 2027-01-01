@@ -52,7 +52,9 @@ def _same_account(records: Records, controller: str | None) -> None:
                          "reviewer (Codex: request escalated permissions for it); do not disable the sandbox or change its settings.")
 
 
-def start_call(records: Records, provider: str, prompt: str, workspace: str | Path, *, parent: dict | None = None, native_session_id: str | None = None, model: str | None = None, effort: str | None = None, provider_args: list[str] | None = None, previous_call: str | None = None, return_mode: str = "native", delegate_approvals: bool | None = None, controller: str | None = None, name: str | None = None, peers: list[str] | None = None, rules: str | None = None, agent_id: str | None = None, message_only: bool = False, skill: dict | None = None, permission: str | None = None, permissions: dict | None = None, attachments: list[dict] | None = None, _dispatch_locked: bool = False) -> dict:
+def start_call(records: Records, provider: str, prompt: str, workspace: str | Path, *, parent: dict | None = None, native_session_id: str | None = None, model: str | None = None, effort: str | None = None, provider_args: list[str] | None = None, previous_call: str | None = None, return_mode: str = "native", delegate_approvals: bool | None = None, controller: str | None = None, name: str | None = None, peers: list[str] | None = None, rules: str | None = None, agent_id: str | None = None, message_only: bool = False, skill: dict | None = None, permission: str | None = None, permissions: dict | None = None, attachments: list[dict] | None = None, _dispatch_locked: bool = False,
+               role: str | None = None, run_config: dict | None = None, allow_metered: bool = False,
+               allow_unknown: bool = False) -> dict:
     provider = canonical(provider)
     directory_path = Path(workspace).expanduser().resolve()
     if not directory_path.is_dir():
@@ -80,7 +82,14 @@ def start_call(records: Records, provider: str, prompt: str, workspace: str | Pa
     task["attachment_dirs"] = attached.folders(handled)
     _same_account(records, task["controller_id"])
     # Validate and resolve the executable before accepting a background call.
-    task["command"] = invocation(task, records.config())
+    # CLI delegation pins the provider config used for the quota check. Desk,
+    # message delivery, probes and resumed sessions keep their native defaults.
+    task["command"] = invocation(task, records.config() if run_config is None else run_config)
+    if role is not None:
+        task["role"] = role
+    elif run_config is not None and "dispatch" in run_config:
+        from .dispatch import check_named
+        check_named(run_config, task, allow_metered=allow_metered, allow_unknown=allow_unknown)
     lease = None
     if not _dispatch_locked:
         lease = platform.bookkeeping_lease(messages.agent_path(records, task["agent_id"]) / "dispatch.lock")
@@ -125,7 +134,7 @@ def inspect_call(records: Records, call_id: str) -> dict:
         result = read_json(directory / "result.json")
         state = "returned" if result is not None else "interrupted"
     selection = {key: task[key] for key in ("model", "effort") if task.get(key) is not None}
-    return {"call_id": call_id, "agent_id": task.get("agent_id", call_id), "controller_id": task.get("controller_id"), "communication": task.get("communication"), "provider": task["provider"], "state": state, "return_mode": task.get("return_mode", "native"), "native_session_id": (result or {}).get("native_session_id") or (handle or {}).get("native_session_id") or task.get("native_session_id"), "requested_selection": selection, "workspace": task["workspace"], "directory": str(directory), "parent": task.get("parent"), "result": result, "delivery": read_json(directory / "delivery.json"), "handle": handle, "communication_error": read_json(directory / "communication-error.json"), "delegate_approvals": approvals.delegated(records, task), "approvals": approvals.pending(records, call_id) if state == "running" else []}
+    return {**({"role": task["role"]} if "role" in task else {}), "call_id": call_id, "agent_id": task.get("agent_id", call_id), "controller_id": task.get("controller_id"), "communication": task.get("communication"), "provider": task["provider"], "state": state, "return_mode": task.get("return_mode", "native"), "native_session_id": (result or {}).get("native_session_id") or (handle or {}).get("native_session_id") or task.get("native_session_id"), "requested_selection": selection, "workspace": task["workspace"], "directory": str(directory), "parent": task.get("parent"), "result": result, "delivery": read_json(directory / "delivery.json"), "handle": handle, "communication_error": read_json(directory / "communication-error.json"), "delegate_approvals": approvals.delegated(records, task), "approvals": approvals.pending(records, call_id) if state == "running" else []}
 
 
 def receive(records: Records, call_ids: list[str], *, mark_received: bool = True, unseen: bool = False, controller: str | None = None, include_inbox: bool = True) -> list[dict]:

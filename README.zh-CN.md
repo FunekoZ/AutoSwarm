@@ -49,6 +49,23 @@ https://github.com/user-attachments/assets/89a077a9-168e-441f-8aac-48de321aa968
 
 由主 agent 自行选择协作者、灵活安排串并行。
 
+### 自用分支的首次派发
+
+主智能体根据职责选角色，AutoSwarm 在派出前检查可用型号和额度。以下命令使用同一个 AutoSwarm 数据目录。使用独立 Skill 时，把 `autoswarm` 换成它的启动命令。
+
+```powershell
+autoswarm config --import-dispatch "$HOME/.agent-workbench/settings.json"
+autoswarm roles
+autoswarm preview --role ordinary
+autoswarm run --role ordinary --input task.txt --background
+```
+
+首次导入会将角色、确认规则、工具开关、计费方式、停用型号和额度界线写入本机 `config.json` 的 `dispatch`。再次导入会替换该部分，其他配置不变。原工作台无需运行。程序路径和登录环境沿用 AutoSwarm。预览不创建任务，实际派发重新检查，`resume` 仍沿用原会话。
+
+优先级数字越小越靠前。旧版 `order` 按配置顺序，`spare` 默认同级。同级外派候选按周剩余额度减去本周剩余时间的百分比排序，同端保留原位。任一已知窗口低于停派线即停，默认 1%。按量、未知或过期的候选不参与自动派发。只有用户明确批准后，才能用 `--agent` 和 `--model` 点名并分别加 `--allow-metered` 或 `--allow-unknown`。Antigravity 的 Gemini 和第三方模型分别判断，Claude Code 的订阅模式需要有效的 statusLine 读数。
+
+拿到 `call_id` 后用 `autoswarm wait <call_id>` 收取结果。返回 `lead` 时由当前平台处理，返回 `ask` 时先征求用户意见。这两种情况下都没有启动外部任务。`inspect` 可查首派角色。未导入设置时仍可按原方式使用 `run --agent`。
+
 <p align="center"><img src="docs/assets/desk/AutoSwarm_Desk.png" width="900" alt="AutoSwarm Desk 产品图"></p>
 
 ## 📰 最新动态

@@ -21,6 +21,8 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="command")
     from .desk import cli as desk_cli
     desk_cli.register(commands)
+    commands.add_parser("roles", help="List dispatch roles, current choices and confirmation rules")
+    commands.add_parser("preview", help="Check a role without sending a prompt").add_argument("--role", required=True)
     for name in ("agents", "doctor"):
         item = commands.add_parser(name)
         item.add_argument("--json", action="store_true", help="JSON is also the default")
@@ -31,7 +33,12 @@ def parser() -> argparse.ArgumentParser:
     for name in ("run", "resume"):
         item = commands.add_parser(name)
         if name == "run":
-            item.add_argument("--agent", required=True)
+            target = item.add_mutually_exclusive_group(required=True)
+            target.add_argument("--agent")
+            target.add_argument("--role", help="Choose an available model from a configured role")
+            override = item.add_mutually_exclusive_group()
+            override.add_argument("--allow-metered", action="store_true", help="Explicitly approved metered --agent and --model")
+            override.add_argument("--allow-unknown", action="store_true", help="Explicitly approved unknown quota for --agent and --model")
             item.add_argument("--cwd", "--directory", "-C", default=os.getcwd())
             item.add_argument("--name", help="Conversation name, unique under this assigning parent")
             item.add_argument("--allow-peer", action="append", default=None, help="Parent-authorized peer name/agent ID; repeat to allow several")
@@ -73,6 +80,7 @@ def parser() -> argparse.ArgumentParser:
     item = commands.add_parser("models", help="Models and reasoning efforts the agent reports itself (no model call)")
     item.add_argument("--agent", required=True)
     item = commands.add_parser("config")
+    item.add_argument("--import-dispatch", metavar="PATH", help="Copy role, tool and quota settings into this AutoSwarm home")
     item.add_argument("--delegate-approvals", choices=["on", "off"], help="Persist the default parent delegation setting; enabled by default")
     item.add_argument("--capture-events", choices=["on", "off", "auto"], help="Keep native process events for Desk: on, off (default), or auto = only agents whose own session records Desk cannot read")
     item.add_argument("--event-max-call-mb", type=float, help="Stop capturing one call's events above this size (default 64; 0 = no limit)")
@@ -146,6 +154,9 @@ def prompt_from(args) -> str:
 
 def dispatch(args, records: Records):
     name = args.command
+    if name in {"roles", "preview"}:
+        from .dispatch import preview
+        return preview(records.config(), getattr(args, "role", None))
     if name == "desk":
         from .desk import cli as desk_cli
         return desk_cli.dispatch(args, records, prompt_from)
@@ -174,7 +185,25 @@ def dispatch(args, records: Records):
         if args.notify_parent and (not callback_parent or (callback_parent.get("mode") != "hook" and not callback_parent.get("endpoint") and callback_parent.get("host") != "command")):
             raise SwarmError("parent_endpoint_required", "--notify-parent needs a usable original host binding. Omit it and collect results with wait/receive.")
         common = {"parent": parent, "model": args.model, "effort": args.effort, "provider_args": args.provider_arg, "return_mode": "native" if args.notify_parent else "wait", "delegate_approvals": None if args.delegate_approvals is None else args.delegate_approvals == "on"}
-        info = engine.start_call(records, args.agent, prompt, args.cwd, controller=args.controller, name=args.name, peers=args.allow_peer, rules=args.communication_rules, **common) if name == "run" else engine.resume(records, args.call_id, prompt, inherit_parent=not args.no_parent, **common)
+        if name == "run":
+            from .dispatch import preview
+            config = records.config()
+            agent, role = args.agent, None
+            if args.role is not None:
+                if any(value is not None for value in (args.model, args.effort, args.provider_arg)) or args.allow_metered or args.allow_unknown:
+                    raise SwarmError("invalid_selection", "Role selection cannot be combined with provider or billing overrides")
+                choice = preview(config, args.role)
+                if choice["decision"] != "external":
+                    return choice
+                selected = choice["candidates"][0]
+                agent, role = selected["provider"], choice["id"]
+                common.update(model=selected["model"], effort=selected["effort"])
+            info = engine.start_call(records, agent, prompt, args.cwd, controller=args.controller,
+                                     name=args.name, peers=args.allow_peer, rules=args.communication_rules,
+                                     role=role, run_config=config, allow_metered=args.allow_metered,
+                                     allow_unknown=args.allow_unknown, **common)
+        else:
+            info = engine.resume(records, args.call_id, prompt, inherit_parent=not args.no_parent, **common)
         if args.background:
             return info
         values = engine.wait(records, [info["call_id"]], controller=info["controller_id"])
@@ -205,6 +234,11 @@ def dispatch(args, records: Records):
         from .models import catalog
         return catalog(records.config(), args.agent)
     if name == "config":
+        if args.import_dispatch is not None:
+            from .dispatch import import_settings
+            if any(value is not None for value in (args.capture_events, args.delegate_approvals, args.event_max_call_mb)):
+                raise SwarmError("invalid_input", "Import dispatch settings separately from other config changes")
+            return import_settings(records, args.import_dispatch)
         from . import capture
         events = capture.configure(records, capture={"on": True, "off": False, "auto": "auto", None: None}[args.capture_events], max_call_mb=args.event_max_call_mb)
         result = approvals.configure(records, None if args.delegate_approvals is None else args.delegate_approvals == "on")

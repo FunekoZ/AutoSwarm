@@ -131,9 +131,19 @@ def configure_acp(native, result, done):
         match = match or next((item for item in available if item.get("name") == model), None)
         if match:
             model = match["modelId"]
-        if any(item.get("id") == "model" for item in configs):
+        selector = next((item for item in configs if item.get("id") == "model"), None)
+        if selector is not None:
             if provider == "dsh":
-                model = dsh_model_value(next(item for item in configs if item.get("id") == "model").get("options"), model)
+                model = dsh_model_value(selector.get("options"), model)
+            elif provider == "antigravity":
+                # agy models lists e.g. gemini-4-neon-xhigh, while the ACP
+                # controls may offer gemini-4-neon and thought_level separately.
+                base, _, suffix = model.rpartition("-")
+                ids = set(choices(selector.get("options")))
+                if base in ids and model not in ids and suffix in {"low", "medium", "high", "xhigh", "max"}:
+                    if effort and effort != suffix:
+                        raise SwarmError("conflicting_selection", "The Antigravity model and effort disagree")
+                    model, effort = base, suffix
             native.request("session/set_config_option", {"sessionId": native.output.session_id, "configId": "model", "value": model}, set_parameters)
         else:
             native.request("session/set_model", {"sessionId": native.output.session_id, "modelId": model}, set_parameters)

@@ -22,7 +22,9 @@ def parser() -> argparse.ArgumentParser:
     from .desk import cli as desk_cli
     desk_cli.register(commands)
     item = commands.add_parser("roles", help="Read the lead's instructions, confirmation rules and current choices")
-    item.add_argument("--summary", action="store_true", help="Show short role descriptions without querying providers")
+    view = item.add_mutually_exclusive_group()
+    view.add_argument("--summary", action="store_true", help="Show short role descriptions without querying providers")
+    view.add_argument("--role", help="Read one role's working instructions by ID or name without querying providers")
     commands.add_parser("preview", help="Check a role without sending a prompt").add_argument("--role", required=True)
     for name in ("agents", "doctor"):
         item = commands.add_parser(name)
@@ -156,10 +158,14 @@ def prompt_from(args) -> str:
 def dispatch(args, records: Records):
     name = args.command
     if name in {"roles", "preview"}:
-        from .dispatch import preview, summaries
-        if name == "roles" and args.summary:
-            return summaries(records.config())
-        return preview(records.config(), getattr(args, "role", None))
+        from .dispatch import preview, role_guide, summaries
+        config = records.config()
+        if name == "roles":
+            if args.summary:
+                return summaries(config)
+            if args.role is not None:
+                return role_guide(config, args.role)
+        return preview(config, args.role)
     if name == "desk":
         from .desk import cli as desk_cli
         return desk_cli.dispatch(args, records, prompt_from)
@@ -189,13 +195,16 @@ def dispatch(args, records: Records):
             raise SwarmError("parent_endpoint_required", "--notify-parent needs a usable original host binding. Omit it and collect results with wait/receive.")
         common = {"parent": parent, "model": args.model, "effort": args.effort, "provider_args": args.provider_arg, "return_mode": "native" if args.notify_parent else "wait", "delegate_approvals": None if args.delegate_approvals is None else args.delegate_approvals == "on"}
         if name == "run":
-            from .dispatch import preview
+            from .dispatch import instructions, preview
             config = records.config()
             agent, role = args.agent, None
             if args.role is not None:
                 if any(value is not None for value in (args.model, args.effort, args.provider_arg)) or args.allow_metered or args.allow_unknown:
                     raise SwarmError("invalid_selection", "Role selection cannot be combined with provider or billing overrides")
                 choice = preview(config, args.role)
+                if choice["decision"] == "lead":
+                    # An in-host worker has no AutoSwarm runner to supply its instructions.
+                    return {**choice, "instructions": instructions(choice["id"])}
                 if choice["decision"] != "external":
                     return choice
                 selected = choice["candidates"][0]

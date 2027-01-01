@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,11 @@ else:
 
 FIXTURE = Path(__file__).parent.resolve() / "fixtures/provider.py"
 ROLE_GUIDE = Path(cli.__file__).with_name("assets") / "references/roles.md"
+
+
+def guide_section(role_id):
+    sections = re.split(r"(?m)(?=^## )", ROLE_GUIDE.read_text(encoding="utf-8"))
+    return next(section.strip() for section in sections if section.startswith(f"## {role_id} "))
 
 
 def snapshot(left):
@@ -77,6 +83,79 @@ class DispatchCliTests(unittest.TestCase):
     def assert_no_call(self):
         self.assertEqual(list(self.records.calls()), [])
         self.assertFalse(self.trace.exists())
+
+    def add_role(self, role_id, name):
+        roles = self.config["dispatch"]["roles"]
+        role = {**roles[0], "id": role_id, "name": name}
+        roles.append(role)
+        write_json(self.config_path, self.config)
+        return role
+
+    def native_prompts(self):
+        events = [json.loads(line) for line in self.trace.read_text(encoding="utf-8").splitlines()]
+        return ["\n".join(item["text"] for item in event["params"]["input"] if item["type"] == "text")
+                for event in events if event.get("method") == "turn/start"]
+
+    def test_role_lookup_returns_the_mechanism_without_querying_providers(self):
+        self.add_role("deputy", "副手")
+        self.add_role("lead", "主智能体")
+        self.add_role("custom", "Custom")
+        with patch("autoswarm.dispatch_inputs.read") as read:
+            for lookup in ("deputy", "副手"):
+                with self.subTest(lookup=lookup):
+                    role = self.dispatch("roles", "--role", lookup)
+                    self.assertEqual((role["id"], role["name"]), ("deputy", "副手"))
+                    self.assertEqual(role["instructions"].strip(), guide_section("deputy"))
+            lead = self.dispatch("roles", "--role", "lead")
+            self.assertEqual(lead["instructions"].strip(), ROLE_GUIDE.read_text(encoding="utf-8").strip())
+            custom = self.dispatch("roles", "--role", "custom")
+            self.assertFalse(custom.get("instructions"))
+        read.assert_not_called()
+        self.assert_no_call()
+
+    def test_deputy_receives_own_mechanism_once_and_resume_keeps_role(self):
+        deputy = self.add_role("deputy", "副手")
+        with patch("autoswarm.dispatch_inputs.read", return_value=snapshot(53)):
+            call = self.run_role("deputy")
+        call_id = call["call_id"]
+        first, = self.dispatch("wait", call_id, "--call-events-only")
+        self.assertEqual(first["outcome"], "completed", first)
+        self.assertEqual(self.dispatch("inspect", call_id)["role"], "deputy")
+        continued = "Check the remaining objection."
+        resumed = self.dispatch("resume", call_id, "--no-parent", continued)
+        self.assertEqual(resumed["outcome"], "completed", resumed)
+        self.assertEqual(resumed["native_session_id"], first["native_session_id"])
+        self.assertEqual(self.dispatch("inspect", resumed["call_id"])["role"], "deputy")
+
+        prompt, follow_up = self.native_prompts()
+        for required in ("role assignment", guide_section("deputy"), "独立判断", "复用与换人", "验证与裁决"):
+            self.assertIn(required, prompt)
+        self.assertEqual(re.findall(r"(?m)^## (\w+) ", prompt), ["deputy"])
+        self.assertNotIn(deputy["what"], prompt)
+        self.assertNotIn(self.config["dispatch"]["ask_first"], prompt)
+        self.assertEqual(follow_up, continued)
+
+    def test_ordinary_gets_own_section_and_custom_keeps_task_text(self):
+        self.add_role("custom", "Custom")
+        with patch("autoswarm.dispatch_inputs.read", return_value=snapshot(53)):
+            for role in ("ordinary", "custom"):
+                call = self.run_role(role)
+                result, = self.dispatch("wait", call["call_id"], "--call-events-only")
+                self.assertEqual(result["outcome"], "completed", result)
+        ordinary, custom = self.native_prompts()
+        self.assertIn(guide_section("ordinary"), ordinary)
+        self.assertIn("role assignment", ordinary)
+        self.assertEqual(re.findall(r"(?m)^## (\w+) ", ordinary), ["ordinary"])
+        self.assertEqual(custom, "role assignment")
+
+    def test_same_host_returns_role_mechanism_without_dispatch(self):
+        with patch("autoswarm.dispatch_inputs.read") as read:
+            choice = self.run_role("secretary")
+        read.assert_not_called()
+        self.assertEqual(choice["decision"], "lead")
+        self.assertEqual(choice["instructions"].strip(), guide_section("secretary"))
+        self.assertNotIn("call_id", choice)
+        self.assert_no_call()
 
     def test_roles_returns_guide_and_candidates_separate_from_summary(self):
         settings = self.config["dispatch"]

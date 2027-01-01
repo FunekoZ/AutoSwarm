@@ -53,12 +53,17 @@ https://github.com/user-attachments/assets/89a077a9-168e-441f-8aac-48de321aa968
 
 用 `autoswarm roles --summary` 快速查看角色名称和一句话简介。查看摘要不会查询模型或额度，修改简介也不会改变分工。
 
-主智能体在拆任务前执行 `autoswarm roles`，读取[八个角色的分工与验收规则](src/autoswarm/assets/references/roles.md)、需要用户确认的事项和当前候选。启用角色配置后，`run --role lead`、Desk 私人助理创建的主会话和在 Desk 中明确启用 AutoSwarm 的新主会话，会在首轮收到完整规则。普通执行者只需要主智能体在委托中交代与任务相关的要求。
+主智能体在拆任务前执行 `autoswarm roles`，读取[八个角色的分工与验收规则](src/autoswarm/assets/references/roles.md)、需要用户确认的事项和当前候选。启用角色配置后，`run --role lead`、Desk 私人助理创建的主会话和在 Desk 中明确启用 AutoSwarm 的新主会话，会在首轮收到完整规则。
+
+同一份 `roles.md` 也给执行者提供职责。用 `autoswarm roles --role 副手` 可直接阅读互审机制，无需查询额度或启动任务。按角色外派时，执行者首轮只收到自己的章节和委托内容。主智能体另行交代与该任务有关的确认事项。续聊和消息唤醒保留角色，不重复附上规则。自定义角色没有对应章节时，由主智能体在委托中明确职责。
+
+修改机制只需编辑源码中的 `src/autoswarm/assets/references/roles.md`。二级标题的第一个词是角色 ID，显示名称可以修改。重新安装或刷新本地 Skill 后生效。独立运行不需要外部工作流文件。
 
 以下命令使用同一个 AutoSwarm 数据目录。使用独立 Skill 时，把 `autoswarm` 换成它的启动命令。
 
 ```powershell
 autoswarm config --import-dispatch "$HOME/.agent-workbench/settings.json"
+autoswarm roles --role deputy
 autoswarm roles
 autoswarm preview --role ordinary
 autoswarm run --role ordinary --input task.txt --background
@@ -68,7 +73,7 @@ autoswarm run --role ordinary --input task.txt --background
 
 优先级数字越小越靠前。旧版 `order` 按配置顺序，`spare` 默认同级。同级外派候选按周剩余额度减去本周剩余时间的百分比排序，同端保留原位。任一已知窗口低于停派线即停，默认 1%。按量、未知或过期的候选不参与自动派发。只有用户明确批准后，才能用 `--agent` 和 `--model` 点名并分别加 `--allow-metered` 或 `--allow-unknown`。Antigravity 的 Gemini 和第三方模型分别判断，Claude Code 的订阅模式需要有效的 statusLine 读数。
 
-拿到 `call_id` 后用 `autoswarm wait <call_id>` 收取结果。返回 `lead` 时由当前平台处理，返回 `ask` 时先征求用户意见。这两种情况下都没有启动外部任务。`inspect` 可查首派角色。未导入设置时仍可按原方式使用 `run --agent`。
+拿到 `call_id` 后用 `autoswarm wait <call_id>` 收取结果。返回 `lead` 且 `fallback` 为假时，由主智能体把任务和 `instructions` 交给同端子智能体。为真时由主智能体自行接手。返回 `ask` 时先征求用户意见。这些情况都没有启动外部任务。`inspect` 可查本轮角色。未导入设置时仍可按原方式使用 `run --agent`。
 
 <p align="center"><img src="docs/assets/desk/AutoSwarm_Desk.png" width="900" alt="AutoSwarm Desk 产品图"></p>
 

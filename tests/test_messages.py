@@ -164,7 +164,7 @@ class MessageTests(unittest.TestCase):
         self.assertTrue(all(value == expected for value in turns))
 
     def test_idle_delivery_and_explicit_resume_preserve_address_and_old_result(self):
-        call, gate, proof = self.start("cursor", name="reviewer")
+        call, gate, proof = self.start("cursor", name="reviewer", role="deputy")
         gate.touch()
         original = self.result(call)
         self.eventually(lambda: messages.agent(self.records, call["agent_id"]).get("idle"))
@@ -173,10 +173,12 @@ class MessageTests(unittest.TestCase):
         latest = self.eventually(lambda: (value if value.get("idle") else None) if (value := messages.agent(self.records, call["agent_id"])) else None)
         self.assertNotEqual(latest["call_id"], call["call_id"])
         latest_result = read_json(self.records.call(latest["call_id"]) / "result.json")
+        self.assertEqual(engine.inspect_call(self.records, latest["call_id"])["role"], "deputy")
         self.assertEqual(latest_result["native_session_id"], original["native_session_id"])
         self.assertEqual(read_json(self.records.call(call["call_id"]) / "result.json"), original)
         continued = engine.resume(self.records, latest["call_id"], "continue", return_mode="wait")
         self.assertEqual(continued["agent_id"], call["agent_id"])
+        self.assertEqual(continued["role"], "deputy")
         self.assertEqual(self.result(continued)["outcome"], "completed")
 
     def test_parent_controls_peers_and_valid_reply_needs_no_reverse_grant(self):

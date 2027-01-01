@@ -15,9 +15,17 @@ TOOLS = {"codex": "codex", "agy": "antigravity", "claude": "claude-code"}
 ROLE_GUIDE = Path(__file__).parent / "assets" / "references" / "roles.md"
 
 
-def instructions():
-    """Shared by host discovery and first turns launched through AutoSwarm."""
-    return ROLE_GUIDE.read_text(encoding="utf-8")
+def instructions(role_id="lead"):
+    """The lead sees the full guide. A worker sees its own level-two section."""
+    guide = ROLE_GUIDE.read_text(encoding="utf-8")
+    if role_id == "lead":
+        return guide
+    # Match the stable ID, never the editable name or summary. An unrecognised
+    # custom role keeps its original task brief without borrowing another role.
+    for section in re.split(r"(?m)(?=^## )", guide):
+        if section.startswith("## ") and section.split(maxsplit=2)[1:2] == [role_id]:
+            return section.rstrip()
+    return ""
 
 
 def _check(condition, message):
@@ -166,15 +174,24 @@ def summaries(config):
                       for role in _validate(config["dispatch"])["roles"]]}
 
 
+def _find_role(settings, role_id):
+    roles = settings["roles"]
+    matches = [r for r in roles if r["id"] == role_id] or [r for r in roles if r.get("name") == role_id]
+    if len(matches) != 1:
+        raise SwarmError("unknown_role", f"Specify a unique role id: {role_id}")
+    return matches[0]
+
+
+def role_guide(config, role_id):
+    role = _find_role(_validate(config.get("dispatch")), role_id)
+    return {"id": role["id"], "name": role.get("name", role["id"]), "instructions": instructions(role["id"])}
+
+
 def preview(config, role_id=None):
     if role_id is None and "dispatch" not in config:
         return {"roles": [], "ask_first": ""}
     settings = _validate(config.get("dispatch"))
-    roles = settings["roles"]
-    if role_id is not None:
-        roles = [r for r in roles if r["id"] == role_id] or [r for r in roles if r.get("name") == role_id]
-        if len(roles) != 1:
-            raise SwarmError("unknown_role", f"Specify a unique role id: {role_id}")
+    roles = settings["roles"] if role_id is None else [_find_role(settings, role_id)]
     tools = {item["tool"] for role in roles for item in role["models"]}
     ready = [key for key, value in settings["tools"].items()
              if key in tools and key in TOOLS and value["enabled"] and value["billing"] == "plan"]

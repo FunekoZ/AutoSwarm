@@ -148,15 +148,23 @@ class Native:
         from .messages import context, envelope, pending, receipt
         text = self.task["prompt"]
         skill = self.task.get("skill")
-        lead = self.task.get("role") == "lead" or (skill or {}).get("name") == "autoswarm"
+        role = self.task.get("role")
+        if not role and (skill or {}).get("name") == "autoswarm":
+            role = "lead"
         first = not self.task.get("previous_call") and not self.task.get("message_only")
-        settings = self.broker.records.config().get("dispatch") if lead and first else None
-        if (self.task.get("communication") or settings) and not self.task.get("message_only"):
-            text += context(self.task)
+        settings = self.broker.records.config().get("dispatch") if role and first else None
+        guide = ""
         if settings:
             from .dispatch import instructions
-            text += ("\n\n[AutoSwarm lead]\n" + instructions() +
+            guide = instructions(role)
+        if (self.task.get("communication") or guide) and not self.task.get("message_only"):
+            text += context(self.task)
+        if guide and role == "lead":
+            text += ("\n\n[AutoSwarm lead]\n" + guide +
                      "\nask_first\n" + settings.get("ask_first", "") + "\n[/AutoSwarm lead]")
+        elif guide:
+            text += ("\n\n[AutoSwarm worker]\n你是下列角色的执行者。只执行委托范围内属于自己的职责。"
+                     "由主智能体负责的选择、授权和验收仍交给主智能体。\n" + guide + "\n[/AutoSwarm worker]")
         # A mentioned Skill is loaded the native way, as if the user had typed the mention:
         # Codex takes a skill input item, agents that list skills among their commands run it
         # as one (skills.MENTIONS); the others are told where the Skill is.

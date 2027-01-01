@@ -36,6 +36,7 @@ class Native:
         self.task, self.process, self.output = task, process, output
         self.session_changed = session_changed
         self.progress = progress
+        self.checkpoint = None
         self.phase = "startup"
         self.broker = Broker(records, task)
         self.write_lock = threading.Lock()
@@ -50,6 +51,9 @@ class Native:
         self.claude_lock = threading.Lock()
         self.claude_inserted = False
         self.claude_followup = None
+        self.claude_assignment_done = False
+        self.claude_window_rejected = False
+        self.pending_quota_error = None
         self.endpoint = task.get("native_endpoint")
         self.stream = None
         self.work = None
@@ -65,6 +69,8 @@ class Native:
 
     def session(self, session_id):
         if session_id != self.output.session_id:
+            self.claude_window_rejected = False
+            self.pending_quota_error = None
             self.output.session_id = session_id
             self.session_changed(session_id)
 
@@ -196,6 +202,12 @@ class Native:
             self.next_attachments = self.task.get("attachments", [])
         return text
 
+    def reset_output(self):
+        self.claude_window_rejected = False
+        self.pending_quota_error = None
+        for key, value in vars(Output(session_id=self.output.session_id)).items():
+            setattr(self.output, key, value)
+
     def continue_turn(self, text, attachments=None):
         """Start a turn; its images go to the agent natively where it accepts them (the text names every attachment)."""
         from .attachments import data, images as pictures
@@ -203,8 +215,8 @@ class Native:
             attachments, self.next_attachments = getattr(self, "next_attachments", []), []
         images = pictures(attachments)
         self.broker.new_turn()
-        for key, value in vars(Output(session_id=self.output.session_id)).items():
-            setattr(self.output, key, value)
+        self.reset_output()
+        self.claude_assignment_done = False
         self.turn_done.clear()
         self.turn_id = None
         self.ready = True
@@ -333,6 +345,8 @@ class Native:
             return
         if not isinstance(event, dict):
             return
+        if self.checkpoint is not None:
+            self.checkpoint.observe(event, self.output.session_id, self.turn_id)
         if event.get("method") or event.get("type") == "control_request":
             try:
                 self.dispatch(event)
@@ -340,6 +354,14 @@ class Native:
                 self.unknown(event, control=event.get("type") == "control_request", error=error)
         else:
             self.dispatch(event)
+
+    def eof(self):
+        # A final event takes precedence over preliminary errors, even on failure.
+        if self.output.terminal or self.output.cancelled or not self.pending_quota_error:
+            return
+        if self.task["provider"] == "codex" or (self.claude_window_rejected and not self.claude_assignment_done):
+            self.output.error_code = "quota_exhausted"
+            self.output.error = self.pending_quota_error
 
     def dispatch(self, event):
         if self.adapter:
@@ -358,10 +380,12 @@ class Native:
 
     def codex(self, event):
         method, params = event.get("method"), event.get("params", {})
+        current_thread = self.output.session_id and params.get("threadId") == self.output.session_id
         if not method and event.get("id") in self.callbacks:
             self.rpc_response(event)
-        elif method == "turn/started" and params.get("threadId") == self.output.session_id:
+        elif method == "turn/started" and current_thread:
             self.turn_id = params.get("turn", {}).get("id")
+            self.pending_quota_error = None
         elif method in {"item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval"}:
             if params.get("threadId") != self.output.session_id:
                 self.unknown(event)
@@ -390,7 +414,7 @@ class Native:
         elif method == "serverRequest/resolved":
             self.broker.withdraw(params.get("requestId"), "resolved_by_native")
         elif method == "item/completed" and params.get("item", {}).get("type") == "agentMessage":
-            if params.get("threadId") == self.output.session_id:
+            if current_thread and not self.output.terminal:
                 item = params["item"]
                 self.output.content = item.get("text", "")
                 if item.get("questions"):
@@ -404,13 +428,26 @@ class Native:
                                      "input": [{"type": "text", "text": "Answer to native question " + str(item.get("id")) + ":\n" + value["response"]["text"]}]})
                     self.broker.request("async:" + str(item.get("id")), self.output.session_id, params, answer,
                                         interaction="codex-async-question")
-        elif method == "turn/completed":
-            if params.get("threadId") != self.output.session_id:
+        elif method in ("turn/completed", "error"):
+            if not current_thread or self.output.terminal:
                 return
-            turn = params.get("turn", {})
+            turn = params.get("turn", {}) if method == "turn/completed" else params
+            turn_id = turn.get("id") if method == "turn/completed" else params.get("turnId")
+            error = turn.get("error")
+            quota = isinstance(error, dict) and error.get("codexErrorInfo") == "usageLimitExceeded"
+            # Only quota evidence needs an exact turn match. An ordinary completion
+            # can carry a different turn ID from the original acknowledgement.
+            if method == "error":
+                if self.turn_id and turn_id == self.turn_id:
+                    self.pending_quota_error = str(error) if quota and params.get("willRetry") is False else None
+                return
+            if quota and turn.get("status") == "failed" and self.turn_id and turn_id:
+                if turn_id != self.turn_id:
+                    return
+                self.output.error_code = "quota_exhausted"
             self.output.terminal = True
             self.output.cancelled = turn.get("status") == "interrupted"
-            self.output.error = None if turn.get("status") == "completed" else str(turn.get("error") or turn.get("status"))
+            self.output.error = None if turn.get("status") == "completed" else str(error or turn.get("status"))
             self.finish_turn()
         elif method and "id" in event:
             self.unknown(event)
@@ -462,13 +499,36 @@ class Native:
         elif event.get("type") == "control_cancel_request":
             self.broker.withdraw(event.get("request_id"))
         else:
+            if event.get("parent_tool_use_id") is not None:
+                return
+            if (event.get("type") in ("assistant", "rate_limit_event", "result") and self.output.session_id
+                    and event.get("session_id", self.output.session_id) != self.output.session_id):
+                return
             self.session(event.get("session_id") or self.output.session_id)
-            if event.get("type") == "result":
+            if event.get("type") == "rate_limit_event":
+                info = event.get("rate_limit_info")
+                self.claude_window_rejected = (
+                    isinstance(info, dict) and info.get("status") == "rejected"
+                    and info.get("rateLimitType") in ("five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "overage")
+                )
+            elif event.get("type") == "result" and not self.output.terminal:
                 self.output.terminal = True
+                reason = event.get("terminal_reason")
+                self.output.cancelled = reason in ("aborted_streaming", "aborted_tools")
+                last_message = self.output.content
                 self.output.content = event.get("result", "")
                 self.output.permission_denials = event.get("permission_denials", [])
                 if event.get("is_error"):
-                    error = event.get("errors") or self.output.content or event.get("subtype")
+                    error = event.get("errors") or self.output.content
+                    # Claude reports API failures under "success". A 429 alone can be transient.
+                    if (self.claude_window_rejected and self.pending_quota_error and not self.claude_assignment_done
+                            and event.get("is_error") is True and event.get("subtype") == "success"
+                            and event.get("api_error_status") in (None, 429) and reason in (None, "api_error", "blocking_limit")
+                            and not self.output.permission_denials):
+                        self.output.error_code = "quota_exhausted"
+                        self.output.content = last_message
+                        error = error or self.pending_quota_error
+                    error = error or event.get("subtype")
                     self.output.error = error if isinstance(error, str) else json.dumps(error, ensure_ascii=False)
                 with self.claude_lock:
                     inserted, self.claude_inserted = self.claude_inserted, False
@@ -485,10 +545,17 @@ class Native:
                     if self.claude_followup is not None:
                         self.claude_followup.cancel()
                         self.claude_followup = None
-                        self.output.terminal = False  # The follow-up turn's result is the answer.
+                        # A queued follow-up can fail after the assignment already succeeded.
+                        if not self.output.error or self.output.cancelled:
+                            self.claude_assignment_done = True
+                        self.reset_output()
             elif event.get("type") == "assistant" and not self.output.terminal:
                 blocks = event.get("message", {}).get("content", [])
                 text = "".join(block.get("text", "") for block in blocks if isinstance(block, dict) and block.get("type") == "text")
+                if event.get("error") == "rate_limit":
+                    self.pending_quota_error = text or "Claude Code usage limit reached"
+                    return
+                self.pending_quota_error = None
                 if text:
                     self.output.content = text
 

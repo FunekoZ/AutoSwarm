@@ -175,10 +175,13 @@ def _candidate(settings, item, priority, inputs, now):
     return row
 
 
-def _choose(settings, role, inputs, now):
+def _choose(settings, role, inputs, now, excluded=None):
     rows = [_candidate(settings, item, item.get("priority", 1 if role.get("pick") == "spare" else index),
                        inputs, now) for index, item in enumerate(role["models"], 1)]
     rows.sort(key=lambda row: row["priority"])
+    for row in rows:
+        if excluded and row["tool"] in excluded:
+            row["reason"] = excluded[row["tool"]]
     available = [row for row in rows if not row["reason"]]
     # Keep host slots fixed. Only compare external candidates of equal priority.
     external = iter(sorted((row for row in available if row["tool"] != "lead"),
@@ -230,7 +233,7 @@ def role_guide(config, role_id):
     return {**_role_info(role), "instructions": instructions(role["id"], settings)}
 
 
-def preview(config, role_id=None):
+def preview(config, role_id=None, *, excluded=None):
     if role_id is None and "dispatch" not in config:
         return {"roles": [], "ask_first": ""}
     settings = _validate(config.get("dispatch"))
@@ -240,9 +243,10 @@ def preview(config, role_id=None):
     role = _find_role(settings, role_id)
     tools = {item["tool"] for item in role["models"]}
     ready = [key for key, value in settings["tools"].items()
-             if key in tools and key in TOOLS and value["enabled"] and value["billing"] == "plan"]
+             if key in tools and key in TOOLS and not (excluded and key in excluded)
+             and value["enabled"] and value["billing"] == "plan"]
     inputs = dispatch_inputs.read(config, ready) if ready else {}
-    return _choose(settings, role, inputs, time.time())
+    return _choose(settings, role, inputs, time.time(), excluded)
 
 
 def check_named(config, task, *, allow_metered=False, allow_unknown=False):

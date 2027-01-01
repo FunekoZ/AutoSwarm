@@ -52,9 +52,9 @@ def _same_account(records: Records, controller: str | None) -> None:
                          "reviewer (Codex: request escalated permissions for it); do not disable the sandbox or change its settings.")
 
 
-def start_call(records: Records, provider: str, prompt: str, workspace: str | Path, *, parent: dict | None = None, native_session_id: str | None = None, model: str | None = None, effort: str | None = None, provider_args: list[str] | None = None, previous_call: str | None = None, return_mode: str = "native", delegate_approvals: bool | None = None, controller: str | None = None, name: str | None = None, peers: list[str] | None = None, rules: str | None = None, agent_id: str | None = None, message_only: bool = False, skill: dict | None = None, permission: str | None = None, permissions: dict | None = None, attachments: list[dict] | None = None, _dispatch_locked: bool = False,
+def start_call(records: Records, provider: str, prompt: str, workspace: str | Path, *, parent: dict | None = None, native_session_id: str | None = None, model: str | None = None, effort: str | None = None, provider_args: list[str] | None = None, previous_call: str | None = None, return_mode: str = "native", delegate_approvals: bool | None = None, controller: str | None = None, name: str | None = None, peers: list[str] | None = None, rules: str | None = None, agent_id: str | None = None, message_only: bool = False, skill: dict | None = None, permission: str | None = None, permissions: dict | None = None, attachments: list[dict] | None = None, handoff_from: str | None = None, _dispatch_locked: bool = False,
                role: str | None = None, run_config: dict | None = None, allow_metered: bool = False,
-               allow_unknown: bool = False) -> dict:
+               allow_unknown: bool = False, auto_handoff: bool = False) -> dict:
     provider = canonical(provider)
     directory_path = Path(workspace).expanduser().resolve()
     if not directory_path.is_dir():
@@ -65,6 +65,8 @@ def start_call(records: Records, provider: str, prompt: str, workspace: str | Pa
     task["delegate_approvals"] = delegate_approvals
     approvals.delegated(records, task)
     task["message_only"] = message_only
+    if handoff_from:
+        task["handoff_from"] = handoff_from
     if skill:
         task["skill"] = skill  # {"name", "path"}: mentioned natively in the first turn only
     value = messages.prepare(records, task, controller=controller, name=name, peers=peers, rules=rules, agent_id=agent_id)
@@ -76,7 +78,7 @@ def start_call(records: Records, provider: str, prompt: str, workspace: str | Pa
     access.apply(records, task, value)
     # Attachments given with the task, and saved attachments its text names (how a main agent hands one to a worker).
     from . import attachments as attached
-    task["attachments"] = attached.merge(attachments, [] if message_only else attached.mentioned(records, prompt))
+    task["attachments"] = attached.merge(attachments, [] if message_only or handoff_from else attached.mentioned(records, prompt))
     # Claude Code reads files outside its workspace only from directories it is given.
     handled = task["attachments"] + ([item for message in messages.pending(records, task["agent_id"]) for item in message.get("attachments", [])] if message_only else [])
     task["attachment_dirs"] = attached.folders(handled)
@@ -87,6 +89,10 @@ def start_call(records: Records, provider: str, prompt: str, workspace: str | Pa
     task["command"] = invocation(task, records.config() if run_config is None else run_config)
     if role is not None:
         task["role"] = role
+        # Only an initial CLI role assignment can trigger an automatic replacement.
+        # Do not infer this permission from a Desk label, resume or handoff.
+        if auto_handoff and not (previous_call or handoff_from) and role != "lead" and return_mode == "wait":
+            task["auto_handoff"] = True
     elif run_config is not None and "dispatch" in run_config:
         from .dispatch import check_named
         check_named(run_config, task, allow_metered=allow_metered, allow_unknown=allow_unknown)
@@ -97,6 +103,11 @@ def start_call(records: Records, provider: str, prompt: str, workspace: str | Pa
             owner = messages.agent(records, task["controller_id"])
             if is_assistant(owner) and owner.get("owner_id") and messages.agent(records, owner["owner_id"]).get("desk_controller"):
                 task["role"] = "lead"
+    if handoff_from and role is None:
+        # A named replacement must pass check_named above before inheriting duties.
+        original = records.require(handoff_from)[1]
+        if original.get("role"):
+            task["role"] = original["role"]
     lease = None
     if not _dispatch_locked:
         lease = platform.bookkeeping_lease(messages.agent_path(records, task["agent_id"]) / "dispatch.lock")
@@ -105,6 +116,9 @@ def start_call(records: Records, provider: str, prompt: str, workspace: str | Pa
         if agent_id and messages.agent(records, agent_id).get("call_id"):
             latest = messages.agent(records, agent_id)
             latest_directory, _ = records.require(latest["call_id"])
+            replacement = read_json(latest_directory / "handoff.json")
+            if replacement:
+                raise SwarmError("handed_off", f"Work moved to {replacement['call_id']}. Inspect or resume that call.")
             if not latest.get("idle") and read_json(latest_directory / "result.json") is None and platform.running(read_json(latest_directory / "handle.json")):
                 raise SwarmError("session_busy", "This conversation is handling work or messages; send to its stable agent_id or wait before resuming")
         # Private to the user. On Windows, mode 0o700 means "only the creating account": a call
@@ -115,12 +129,25 @@ def start_call(records: Records, provider: str, prompt: str, workspace: str | Pa
         write_json(directory / "task.json", task)
         write_json(messages.agent_path(records, task["agent_id"]) / "agent.json", {**value, "idle": False})
         with (directory / "runner.log").open("ab") as log:
-            process = platform.start_detached([*runtime_argv(), "_runner", call_id], env=runtime_env(records), stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+            # Reserve the replacement under the old worker's dispatch lock before launch.
+            if handoff_from:
+                link = records.call(handoff_from) / "handoff.json"
+                write_json(link, {"call_id": call_id})
+            try:
+                process = platform.start_detached([*runtime_argv(), "_runner", call_id], env=runtime_env(records), stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+            except OSError:
+                if handoff_from:
+                    link.unlink(missing_ok=True)
+                raise
     finally:
         if lease:
             lease.close()
     while not (directory / "handle.json").exists() and not (directory / "result.json").exists():
         if process.poll() is not None:
+            if (directory / "handle.json").exists() or (directory / "result.json").exists():
+                break
+            if handoff_from:
+                link.unlink(missing_ok=True)  # No handle was published, so no native process was launched.
             raise SwarmError("runner_start_failed", f"Runner exited before startup; see {directory / 'runner.log'}")
         time.sleep(0.02)
     threading.Thread(target=process.wait, daemon=True).start()
@@ -141,7 +168,14 @@ def inspect_call(records: Records, call_id: str) -> dict:
         result = read_json(directory / "result.json")
         state = "returned" if result is not None else "interrupted"
     selection = {key: task[key] for key in ("model", "effort") if task.get(key) is not None}
-    return {**({"role": task["role"]} if "role" in task else {}), "call_id": call_id, "agent_id": task.get("agent_id", call_id), "controller_id": task.get("controller_id"), "communication": task.get("communication"), "provider": task["provider"], "state": state, "return_mode": task.get("return_mode", "native"), "native_session_id": (result or {}).get("native_session_id") or (handle or {}).get("native_session_id") or task.get("native_session_id"), "requested_selection": selection, "workspace": task["workspace"], "directory": str(directory), "parent": task.get("parent"), "result": result, "delivery": read_json(directory / "delivery.json"), "handle": handle, "communication_error": read_json(directory / "communication-error.json"), "delegate_approvals": approvals.delegated(records, task), "approvals": approvals.pending(records, call_id) if state == "running" else []}
+    info = {"call_id": call_id, "agent_id": task.get("agent_id", call_id), "controller_id": task.get("controller_id"), "communication": task.get("communication"), "provider": task["provider"], "state": state, "return_mode": task.get("return_mode", "native"), "native_session_id": (result or {}).get("native_session_id") or (handle or {}).get("native_session_id") or task.get("native_session_id"), "requested_selection": selection, "workspace": task["workspace"], "directory": str(directory), "parent": task.get("parent"), "result": result, "delivery": read_json(directory / "delivery.json"), "handle": handle, "communication_error": read_json(directory / "communication-error.json"), "delegate_approvals": approvals.delegated(records, task), "approvals": approvals.pending(records, call_id) if state == "running" else []}
+    if task.get("role"):
+        info["role"] = task["role"]
+    if task.get("handoff_from"):
+        info["handoff_from"] = task["handoff_from"]
+    if result and result.get("error_code") == "quota_exhausted" and (replacement := read_json(directory / "handoff.json")):
+        info["handoff_to"] = replacement["call_id"]
+    return info
 
 
 def receive(records: Records, call_ids: list[str], *, mark_received: bool = True, unseen: bool = False, controller: str | None = None, include_inbox: bool = True) -> list[dict]:

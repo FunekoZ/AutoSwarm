@@ -26,6 +26,14 @@ def parser() -> argparse.ArgumentParser:
     view.add_argument("--summary", action="store_true", help="List the selection criteria used by the lead without querying providers")
     view.add_argument("--role", help="Read one role's working instructions by ID or name without querying providers")
     commands.add_parser("preview", help="Check a role without sending a prompt").add_argument("--role", required=True)
+    item = commands.add_parser("handoff", help="Preview a quota checkpoint or continue it in a new background call")
+    item.add_argument("call_id")
+    item.add_argument("--agent", help="Send the original assignment and progress to this provider in the same workspace")
+    item.add_argument("--model")
+    item.add_argument("--effort")
+    override = item.add_mutually_exclusive_group()
+    override.add_argument("--allow-metered", action="store_true", help="User approved this named metered replacement")
+    override.add_argument("--allow-unknown", action="store_true", help="User approved unknown quota for this named replacement")
     for name in ("agents", "doctor"):
         item = commands.add_parser(name)
         item.add_argument("--json", action="store_true", help="JSON is also the default")
@@ -39,6 +47,7 @@ def parser() -> argparse.ArgumentParser:
             target = item.add_mutually_exclusive_group(required=True)
             target.add_argument("--agent")
             target.add_argument("--role", help="Choose an available model from a configured role")
+            item.add_argument("--no-auto-handoff", action="store_true", help="Keep the checkpoint for manual review if this role runs out of quota")
             override = item.add_mutually_exclusive_group()
             override.add_argument("--allow-metered", action="store_true", help="Explicitly approved metered --agent and --model")
             override.add_argument("--allow-unknown", action="store_true", help="Explicitly approved unknown quota for --agent and --model")
@@ -166,6 +175,10 @@ def dispatch(args, records: Records):
             if args.role is not None:
                 return role_guide(config, args.role)
         return preview(config, args.role)
+    if name == "handoff":
+        from .handoff import handoff
+        return handoff(records, args.call_id, controller=args.controller, agent=args.agent, model=args.model,
+                       effort=args.effort, allow_metered=args.allow_metered, allow_unknown=args.allow_unknown)
     if name == "desk":
         from .desk import cli as desk_cli
         return desk_cli.dispatch(args, records, prompt_from)
@@ -212,13 +225,15 @@ def dispatch(args, records: Records):
                 common.update(model=selected["model"], effort=selected["effort"])
             info = engine.start_call(records, agent, prompt, args.cwd, controller=args.controller,
                                      name=args.name, peers=args.allow_peer, rules=args.communication_rules,
-                                     role=role, run_config=config, allow_metered=args.allow_metered,
+                                     role=role, run_config=config, auto_handoff=not args.no_auto_handoff,
+                                     allow_metered=args.allow_metered,
                                      allow_unknown=args.allow_unknown, **common)
         else:
             info = engine.resume(records, args.call_id, prompt, inherit_parent=not args.no_parent, **common)
         if args.background:
             return info
-        values = engine.wait(records, [info["call_id"]], controller=info["controller_id"])
+        from .handoff import collect
+        values = collect(records, [info["call_id"]], controller=info["controller_id"])
         return values[0] if len(values) == 1 else values
     if name in {"send", "reply"}:
         sender = messages.identity(records, args.controller)
@@ -229,6 +244,9 @@ def dispatch(args, records: Records):
             raise SwarmError("invalid_input", "Select call IDs or --message")
         return messages.wait(records, args.message, sender=messages.identity(records, args.controller), block=name == "wait", mark=not getattr(args, "peek", False))
     if name == "wait":
+        if not args.peek and not args.call_events_only and args.call_ids:
+            from .handoff import collect
+            return collect(records, args.call_ids, controller=args.controller, any_result=args.any_result, unseen=args.unseen)
         return engine.wait(records, args.call_ids, any_result=args.any_result, mark_received=not args.peek, unseen=args.unseen, controller=args.controller, include_inbox=not args.call_events_only)
     if name == "receive":
         return engine.receive(records, args.call_ids, controller=args.controller)

@@ -77,6 +77,14 @@ autoswarm run --role ordinary --input task.txt --background
 
 拿到 `call_id` 后用 `autoswarm wait <call_id>` 收取结果。返回 `lead` 且 `fallback` 为假时，由主智能体把任务和 `instructions` 交给同端子智能体。为真时由主智能体自行接手。返回 `ask` 时先征求用户意见。这些情况都没有启动外部任务。`inspect` 可查本轮角色。未导入设置时仍可按原方式使用 `run --agent`。
 
+### 额度耗尽后的接续
+
+用 `run --role` 首次派给 Codex 或 Claude Code 的执行任务，若原生事件确认额度耗尽，AutoSwarm 会保存计划、近期操作状态和相关文件路径。它按原角色重新查额度，排除已耗尽的额度池、按量计费和无法保留原权限的候选。符合条件时只自动改派一次。新会话使用原目录，收到原始委托和断点，先核对实际文件再继续剩余工作。普通 429、登录失败和回复文字不触发接续。
+
+前台执行会直接等接手结果。后台任务在原主控正常 `wait` 收取时处理。独立终端要带上首次派发返回的 `--controller`。使用 `wait --any` 或同时等待多项时，收到 `handoff_started` 后，把待等列表里的 `handoff_from` 换成新的 `call_id`。用 `inspect` 可从原任务查 `handoff_to`，从接手任务查 `handoff_from`。查询 `inspect`、`receive`、`wait --peek` 和 `wait --call-events-only` 都不会启动接手。
+
+若任务不能交给其他候选或要先人工核对，首派时加 `--no-auto-handoff`。点名派发、主会话、续聊、原生回调模式和接手任务本身不会自动换人。无合适外派时保留原失败与断点，按返回的 `handoff` 核对原因、同端回退或需要询问的事项。参见[手动接续](#使用与恢复)。
+
 <p align="center"><img src="docs/assets/desk/AutoSwarm_Desk.png" width="900" alt="AutoSwarm Desk 产品图"></p>
 
 ## 📰 最新动态
@@ -225,6 +233,10 @@ autoswarm setup --host codex
 必须**从新版包运行 setup**：已安装 Skill 自带运行时副本，只更新仓库或 Python 包不会刷新它；旧 Skill 启动器不能自行获取新版。保留配置、记录和原生认证，按宿主要求重载，读取新版 Skill 并验证所需 agent，最后提供与首次安装相同的简短协作者说明。当前不自动更新。详见[更新指引](src/autoswarm/assets/references/setup.md#upgrades)。
 
 ### 使用与恢复
+
+Codex 或 Claude Code 子任务明确因额度耗尽而失败时，用 `autoswarm handoff <call-id>` 查看断点并核对工作目录。确认可以分享预览中的任务和进度后，加上 `--agent <接手方>` 在原目录启动新会话，用返回的新编号执行 `wait`。独立终端需在子命令前指定原任务的 `--controller <id>`。点名接手沿用本机派发限制，涉及计费或未知额度时需重新获得用户许可并指定型号，不能绕过已知停派线。
+
+直接接续仅适用于指令完整的单轮任务。看到 `review_required` 或权限无法保留时，先核对最新指令、授权和执行结果，再用 `run` 派发剩余工作。若接手方在收到任务前就登录失败，可用原编号重新选人。若任务可能已经执行，重复调用会返回接手方的编号。
 
 按已安装 Skill 选择 agent、分派已就绪的工作、用 `wait --any` 收集结果，处理中途提问与批准，并在交付前核验产物。普通任务在当前会话收齐结果即可；原生唤醒是可选能力，需要对应宿主接口。
 

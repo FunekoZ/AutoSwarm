@@ -83,28 +83,43 @@ def _execute(records: Records, call_id: str) -> int:
                             write_json(directory / "handle.json", handle)
 
                 native = Native(records, task, process, output, session_changed, progress)
+                if task["provider"] in {"codex", "claude-code"} and not task.get("message_only"):
+                    from .handoff import Checkpoint
+                    native.checkpoint = Checkpoint(task)
                 native.tap = capture
                 mailbox = Mailbox(records, task, native)
 
+                output_lock = threading.Lock()
+                heard = 0.0
+                reading = released = False
+
                 def read_output():
+                    nonlocal heard, reading
                     try:
                         for raw in process.stdout:
-                            if released.is_set():
-                                return
-                            heard[0] = time.monotonic()
+                            with output_lock:
+                                if released:
+                                    return
+                                heard, reading = time.monotonic(), True
                             if task["provider"] == "opencode" and task.get("native_transport") != "acp":
                                 stdout_log.write(raw)
                                 stdout_log.flush()
                             else:
                                 capture.write(raw)
                             native.feed(raw.decode("utf-8", errors="replace"))
-                        if (task["provider"] != "opencode" or task.get("native_transport") == "acp") and not (output.terminal or output.cancelled):
-                            failure.append("Native output closed before a final result; inspect stderr.log")
+                            with output_lock:
+                                reading = False
+                        with output_lock:
+                            if (not released and (task["provider"] != "opencode" or task.get("native_transport") == "acp")
+                                    and not (output.terminal or output.cancelled)):
+                                failure.append("Native output closed before a final result; inspect stderr.log")
                     except BaseException as error:
-                        output.error_code = getattr(error, "code", "native_protocol_error")
-                        failure.append(str(error))
+                        with output_lock:
+                            if not released:
+                                reading = False
+                                output.error_code = getattr(error, "code", "native_protocol_error")
+                                failure.append(str(error))
 
-                heard, released = [0.0], threading.Event()
                 reader = threading.Thread(target=read_output, daemon=True)
                 reader.start()
                 native.start()
@@ -169,10 +184,18 @@ def _execute(records: Records, call_id: str) -> int:
                 # left running (a server, a watcher) can inherit the pipe on Windows and hold it as long as it
                 # lives, so the turn would never end and could not be stopped (issue #86). Once the agent has
                 # exited, read what it wrote, then stop waiting when nothing more arrives.
-                heard[0] = time.monotonic()
-                while reader.is_alive() and time.monotonic() - heard[0] < OUTPUT_GRACE:
+                exited_at = time.monotonic()
+                while True:
+                    with output_lock:
+                        if not reader.is_alive() or time.monotonic() - max(exited_at, heard) >= OUTPUT_GRACE:
+                            released = True
+                            # Settle preliminary quota evidence once no more events will be read,
+                            # including when an inherited pipe never reaches EOF. Skip inference
+                            # if an event is still being dispatched or a protocol error won.
+                            if not reading and not cancelled and not output.error_code:
+                                native.eof()
+                            break
                     reader.join(0.1)
-                released.set()
                 if native.work:
                     native.work.join()
                 failure.extend(native.broker.errors)
@@ -221,6 +244,19 @@ def _execute(records: Records, call_id: str) -> int:
         environment.close()
         if session_lock:
             session_lock.close()
+        if result.get("error_code") == "quota_exhausted":
+            if cancelled or (directory / "cancel.json").exists():
+                result["outcome"] = "cancelled"
+            if result["outcome"] == "failed" and native and native.checkpoint:
+                result["checkpoint"] = native.checkpoint.snapshot()
+                if task.get("auto_handoff"):
+                    result["auto_handoff"] = True
+                if mailbox and mailbox.assignment_changed:
+                    result["assignment_changed"] = True
+            else:
+                del result["error_code"]
+        if task.get("handoff_from"):
+            result["handoff_from"] = task["handoff_from"]
         result["finished_at"] = now()
         if result.get("error"):
             result["diagnostics"] = {"phase": handle.get("phase"), "command": task["command"], "workspace": task["workspace"], "directory": str(directory)}
@@ -240,7 +276,10 @@ def _execute(records: Records, call_id: str) -> int:
                 state = read_json(location(records, message["message_id"]) / "delivery.json", {}).get("state")
                 if state != "delivered":
                     issue(records, task["agent_id"], message, code, result.get("error") or "Native call failed while handling this message")
-            issue(records, task["agent_id"], None, result.get("error_code", "child_failed"), result.get("error") or "Child failed; inspect its retained call records")
+            # An owned role stop is handled by the collecting parent. A second
+            # failure notice could wake it again while its replacement is running.
+            if not result.get("auto_handoff"):
+                issue(records, task["agent_id"], None, result.get("error_code", "child_failed"), result.get("error") or "Child failed; inspect its retained call records")
         else:
             for message in unhanded:
                 receipt(records, message, "needs_attention", call_id=call_id, error_code="stopped",

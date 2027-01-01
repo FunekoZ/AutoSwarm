@@ -251,6 +251,12 @@ Run setup **from the updated package**: the installed Skill has its own runtime 
 
 ### Use and recover
 
+After a confirmed Codex or Claude Code quota stop, a foreground worker started with `run --role` or the parent's normal `wait` can [hand off once](README.zh-CN.md#额度耗尽后的接续) to another eligible provider in the same role. Use `--no-auto-handoff` at launch to require manual review. A single wait follows the new call. For a `handoff_started` event, replace the pending `handoff_from` ID with its `call_id`. Use `inspect` or `wait --peek` for observation.
+
+To check the workspace and progress manually, preview with `autoswarm handoff <call-id>`. If sharing the assignment and progress is approved, add `--agent <provider>` to start a fresh worker in the same workspace. Use `wait` with the new ID. In a standalone terminal, pass the original `--controller <id>` before the subcommand.
+
+Direct handoff requires a self-contained, single-turn assignment. If the preview says `review_required` or permissions cannot be preserved, check the latest instructions, approvals and side effects before using `run` for the remaining work. If the replacement fails to sign in before receiving the task, you can choose another with the original ID. Once work may have started, repeating the command returns the existing replacement ID.
+
 Follow the installed Skill to select agents, delegate ready work, collect results with `wait --any`, handle intermediate questions/approvals and verify deliverables before answering. Ordinary tasks use the current conversation; native wake-up is optional and needs a supported host binding.
 
 Read only the relevant references: [capabilities and data scope](src/autoswarm/assets/references/agent-capabilities.md), [communication](src/autoswarm/assets/references/communication.md), [native interactions](src/autoswarm/assets/references/interactions.md), [model selection](src/autoswarm/assets/references/models.md). Diagnose retained calls and logs before retrying uncertain operations.

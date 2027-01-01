@@ -200,8 +200,18 @@ def invocation(task: dict, config: dict) -> list[str]:
     if task.get("model"):
         options["model"] = task["model"]
     # A Desk permission mode overrides native settings and config args.
-    from .permissions import launch
+    from .permissions import FLAGS, launch
     flags, settings, _ = launch(task)
+    if task.get("handoff_from"):
+        # Do not silently switch to a more permissive replacement configuration.
+        overrides = FLAGS.get(name, set()) | {"--dangerously-skip-permissions"}
+        if (task.get("permission") not in (None, "follow", "plan", "read-only", "default", "ask")
+                or any(arg.partition("=")[0] in overrides for arg in command[1:] + native_args)
+                or options.get("sandbox") not in (None, "read-only") or options.get("approvalPolicy") == "never"):
+            raise SwarmError("unsupported_permission", "Review the replacement's permission settings before continuing")
+    if task.get("handoff_from") and task.get("permission") in ("plan", "read-only"):
+        if name not in {"codex", "claude-code"} or any(arg.startswith("-") for arg in command[1:] + native_args):
+            raise SwarmError("unsupported_permission", "Cannot confirm the replacement's read-only mode with this configuration")
     native_args += flags
     options.update(settings)
     if task.get("effort"):

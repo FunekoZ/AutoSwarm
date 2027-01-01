@@ -54,6 +54,7 @@ def result_message(result: dict, directory: Path) -> str:
         "Continue the user's existing task using this result.\n"
         f"Provider: {result['provider']}\nOutcome: {result['outcome']}\n"
         f"Result file: {directory / 'result.json'}\n\n"
+        + (f"Quota exhausted. Preview saved progress with handoff {result['call_id']}.\n" if "checkpoint" in result else "")
         + result.get("content", "")
         + ("\n\nExecution error: " + result["error"] if result.get("error") else "")
     )

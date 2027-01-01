@@ -31,18 +31,22 @@ PREFERENCES = {
 }
 
 
+def _enabled_roles(settings):
+    return [role for role in settings["roles"] if role.get("enabled", True)]
+
+
 def _descriptions(settings):
     return [{"id": role["id"], "name": role.get("name", role["id"]), "what": role.get("what", "")}
-            for role in settings["roles"]]
+            for role in _enabled_roles(settings)]
 
 
 def guide_markdown(role_id, settings=None):
     """Read the configured role's raw Markdown, falling back to its bundled guide."""
-    if role_id not in BUILTIN_ROLES:
-        return ""
     for role in (settings or {}).get("roles", ()):
         if role["id"] == role_id and "guide" in role:
             return role["guide"]
+    if role_id not in BUILTIN_ROLES:
+        return ""
     return (ROLE_DIR / f"{role_id}.md").read_text(encoding="utf-8")
 
 
@@ -90,9 +94,11 @@ def _validate(settings):
                "Each role needs a unique id")
         seen.add(role["id"])
         _check(isinstance(role.get("what", ""), str), f"Role {role['id']} needs a text selection criterion")
+        enabled = role.get("enabled", True)
+        _check(type(enabled) is bool, f"Role {role['id']} enabled must be a boolean")
+        _check(role["id"] != "lead" or enabled, "The lead role cannot be disabled")
         if "guide" in role:
-            _check(role["id"] in BUILTIN_ROLES and _text(role["guide"]),
-                   f"Role {role['id']} needs non-empty Markdown")
+            _check(_text(role["guide"]), f"Role {role['id']} needs non-empty Markdown")
             if role["id"] == "lead":
                 _check(role["guide"].count(ROLE_SELECTION_MARKER) == 1,
                        "The lead guide must contain exactly one <!-- role-selection --> marker")
@@ -124,12 +130,13 @@ def import_settings(records: Records, filename):
                           "ask_first": source.get("ask_first", "")})
     with platform.bookkeeping_lease(records.home / "config.lock"):
         config = records.config()
-        # A legacy model list omits the local guides and secretary policy.
+        # A legacy model list omits local guides, enablement and secretary policy.
         previous = {r["id"]: r for r in config.get("dispatch", {}).get("roles", [])}
         for role in settings["roles"]:
             prior = previous.get(role["id"], {})
-            if "guide" in prior and "guide" not in role:
-                role["guide"] = prior["guide"]
+            for key in ("guide", "enabled"):
+                if key in prior:
+                    role.setdefault(key, prior[key])
             if role["id"] == "secretary" and "coordination" in prior and "coordination" not in role:
                 role["coordination"] = prior["coordination"]
                 role["what"] = prior.get("what", role.get("what", ""))
@@ -245,14 +252,18 @@ def summaries(config):
     return {"roles": _descriptions(_validate(config["dispatch"]))}
 
 
-def _find_role(settings, role_id):
+def _find_role(settings, role_id, *, exact_id=False):
     roles = settings["roles"]
-    matches = [r for r in roles if r["id"] == role_id] or [r for r in roles if r.get("name") == role_id]
-    if not matches:
-        matches = [r for r in roles if role_id in ROLE_ALIASES.get(r["id"], ())]
+    matches = [role for role in roles if role["id"] == role_id]
+    if not matches and not exact_id:
+        matches = ([role for role in roles if role.get("name") == role_id]
+                   or [role for role in roles if role_id in ROLE_ALIASES.get(role["id"], ())])
     if len(matches) != 1:
         raise SwarmError("unknown_role", f"Specify a unique role id: {role_id}")
-    return matches[0]
+    role = matches[0]
+    if not role.get("enabled", True):
+        raise SwarmError("role_disabled", f"Role is disabled: {role['id']}")
+    return role
 
 
 def role_guide(config, role_id):
@@ -261,14 +272,15 @@ def role_guide(config, role_id):
     return {**_role_info(role), "instructions": instructions(role["id"], settings)}
 
 
-def preview(config, role_id=None, *, excluded=None):
+def preview(config, role_id=None, *, excluded=None, exact_id=False):
     if role_id is None and "dispatch" not in config:
         return {"roles": [], "ask_first": ""}
     settings = _validate(config.get("dispatch"))
     if role_id is None:
         return {"instructions": instructions("lead", settings), "ask_first": settings.get("ask_first", ""),
-                "roles": [{"id": r["id"], "name": r.get("name", r["id"])} for r in settings["roles"]]}
-    role = _find_role(settings, role_id)
+                "roles": [{"id": role["id"], "name": role.get("name", role["id"])}
+                          for role in _enabled_roles(settings)]}
+    role = _find_role(settings, role_id, exact_id=exact_id)
     tools = {item["tool"] for item in role["models"]}
     ready = [key for key, value in settings["tools"].items()
              if key in tools and key in TOOLS and not (excluded and key in excluded)

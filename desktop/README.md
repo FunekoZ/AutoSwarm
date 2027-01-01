@@ -12,7 +12,11 @@ Open **Subagent settings** directly below **Quota and usage** in the sidebar.
 - **Ask me first** — Tell the lead which decisions need your input. Native permissions and billing approvals still apply separately.
 - **Preview** — Save your rules and pick a role to see the first choice, alternatives and reasons for skipping candidates.
 
-![Routine tasks with a Codex candidate and a same-host fallback in an example configuration](../docs/assets/personal/roles-en.png)
+Add or remove roles and candidate models, then drag the handle at the start of a row to reorder them. Priority numbers stay in place. For example, moving Gemini to the row marked 1 makes it a top choice. Keep at least one candidate per role.
+
+Uncheck a role to pause assignments without losing its models or instructions. The lead stays enabled. **Restore defaults** on the roles tab removes custom roles and restores the built-in roles, models and instructions. Restore **Ask me first** and **Quota limits** separately on their own screens. Changes take effect when you select **Save changes**.
+
+![The UI and writing role uses Gemini first, with the lead’s host as a fallback](../docs/assets/personal/roles-en.png)
 
 ## Quota and usage
 

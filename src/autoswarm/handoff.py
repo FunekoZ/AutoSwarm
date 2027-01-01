@@ -201,9 +201,7 @@ def _replacement(config, task):
         excluded["lead"] = "source_pool"
     # Always use the saved ID. A renamed role must not turn into an unrelated
     # role whose display name happens to match the old ID.
-    choice = dispatch.preview(config, task["role"], excluded=excluded)
-    if choice["id"] != task["role"]:
-        raise SwarmError("unknown_role", "The original role is no longer configured")
+    choice = dispatch.preview(config, task["role"], excluded=excluded, exact_id=True)
     if choice["decision"] == "lead":
         choice["instructions"] = dispatch.instructions(task["role"], config["dispatch"])
         if excluded.get("lead") == "source_pool":

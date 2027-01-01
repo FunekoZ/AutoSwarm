@@ -85,6 +85,26 @@ class DispatchTests(unittest.TestCase):
         with self.assertRaisesRegex(SwarmError, "unique role"):
             dispatch.preview(self.config, "副手")
 
+    def test_role_enablement_defaults_to_true_and_requires_boolean(self):
+        for enabled in (0, 1, "false", None):
+            with self.subTest(enabled=enabled), self.assertRaisesRegex(SwarmError, "enabled must be a boolean"):
+                self.role["enabled"] = enabled
+                dispatch.summaries(self.config)
+        self.role.update(id="lead", enabled=False)
+        with self.assertRaisesRegex(SwarmError, "lead role cannot be disabled"):
+            dispatch.summaries(self.config)
+        self.role.pop("enabled")
+        self.assertEqual(dispatch.summaries(self.config)["roles"][0]["id"], "lead")
+
+    def test_disabled_matching_role_is_not_replaced_by_an_alias(self):
+        self.settings["roles"] = [dict(self.role, id="ordinary", name="Routine"),
+                                  dict(self.role, id="custom", name="常规任务", enabled=False)]
+        with self.assertRaises(SwarmError) as denied:
+            dispatch.preview(self.config, "常规任务")
+        self.assertEqual(denied.exception.code, "role_disabled")
+        self.read.assert_not_called()
+        self.assertEqual(dispatch.preview(self.config, "普通任务")["id"], "ordinary")
+
     def test_spare_ranks_external_peers_only_and_keeps_lead_slot(self):
         rows = self.choose()["candidates"]
         self.assertEqual([c["tool"] for c in rows], ["agy", "lead", "codex"])
@@ -214,15 +234,16 @@ class DispatchTests(unittest.TestCase):
             records = Records(tmp)
             source = Path(tmp) / "legacy.json"
             prefs = {"prefer_same_tool": True, "prefer_group_dispatch": False}
-            self.role.update(id="secretary", what="Coordinate.", coordination=prefs)
+            self.role.update(id="secretary", what="Coordinate.", coordination=prefs, enabled=False)
             write_json(records.home / "config.json", self.config)
             self.role.pop("coordination")
+            self.role.pop("enabled")
             self.role.update(what="Old text", models=[LEAD])
             write_json(source, self.settings)
             dispatch.import_settings(records, source)
             saved, = records.config()["dispatch"]["roles"]
-            self.assertEqual(saved, dict(self.role, what="Coordinate.", coordination=prefs))
-            self.role["coordination"] = {"prefer_group_dispatch": True}
+            self.assertEqual(saved, dict(self.role, what="Coordinate.", coordination=prefs, enabled=False))
+            self.role.update(coordination={"prefer_group_dispatch": True}, enabled=True)
             write_json(source, self.settings)
             dispatch.import_settings(records, source)
             self.assertEqual(records.config()["dispatch"]["roles"], [self.role])

@@ -1,5 +1,6 @@
 """Exercise revision-checked dispatch edits and their real consumers offline."""
 import json
+import os
 import sys
 import tempfile
 import time
@@ -19,6 +20,7 @@ except ImportError:
 
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/provider.py"
+CUSTOM_ID = "custom_a2b974a8774d489d822615682fd0b7cf"
 
 
 class DeskDispatchSettingsTests(unittest.TestCase):
@@ -28,6 +30,11 @@ class DeskDispatchSettingsTests(unittest.TestCase):
         self.records = Records(self.root / "state")
         self.path = self.records.home / "config.json"
         self.trace = self.root / "native.jsonl"
+        env = {key: value for key, value in os.environ.items() if not key.startswith("AUTOSWARM_")
+               and key not in {"CODEX_THREAD_ID", "CLAUDE_SESSION_ID", "CLAUDECODE"}}
+        environment = patch.dict(os.environ, env, clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
         self.config = {
             "providers": {"codex": {"command": [sys.executable, str(FIXTURE), "codex"],
                                     "args": ["--selection-trace=" + str(self.trace)]}},
@@ -62,8 +69,10 @@ class DeskDispatchSettingsTests(unittest.TestCase):
     def test_load_is_read_only_and_exposes_raw_bundled_markdown(self):
         with patch("autoswarm.dispatch_inputs.read", side_effect=AssertionError("Desk must not probe providers")):
             state = dispatch_settings.load(self.records)
-        self.assertEqual(set(state), {"revision", "settings", "guides"})
-        self.assertEqual(set(state["guides"]), {"lead", "ordinary", "secretary"})
+        self.assertEqual(set(state), {"revision", "settings", "guides", "defaults"})
+        self.assertEqual(set(state["guides"]), {"lead", "ordinary", "secretary", "custom"})
+        self.assertEqual(state["guides"]["custom"], "")
+        self.assertTrue(all(role["enabled"] for role in state["settings"]["roles"]))
         self.assertEqual(state["guides"]["lead"], dispatch.guide_markdown("lead"))
         self.assertIn(dispatch.ROLE_SELECTION_MARKER, state["guides"]["lead"])
         self.assertEqual(state["settings"]["tools"]["claude"]["billing"], "metered")
@@ -109,7 +118,19 @@ class DeskDispatchSettingsTests(unittest.TestCase):
 
     def test_invalid_and_unauthorized_updates_do_not_write(self):
         def role_name(state):
-            state["settings"]["roles"][0]["name"] = "Unapproved rename"
+            state["settings"]["roles"][0]["name"] = "  worker "
+
+        def blank_name(state):
+            state["settings"]["roles"][0]["name"] = " \n "
+
+        def remove_lead(state):
+            del state["settings"]["roles"][0]
+
+        def disable_lead(state):
+            state["settings"]["roles"][0]["enabled"] = False
+
+        def invalid_enabled(state):
+            state["settings"]["roles"][1]["enabled"] = 1
 
         def billing(state):
             state["settings"]["tools"]["claude"]["billing"] = "plan"
@@ -127,13 +148,17 @@ class DeskDispatchSettingsTests(unittest.TestCase):
             state["settings"]["roles"][1]["models"][0]["priority"] = 0
 
         def added_role(state):
-            state["settings"]["roles"].append({"id": "extra"})
+            state["settings"]["roles"].append({"id": "extra", "name": "Extra", "models": [{"tool": "lead"}]})
+
+        def no_candidates(state):
+            state["settings"]["roles"][1]["models"].clear()
 
         def bad_preference(state):
             state["settings"]["roles"][2]["coordination"] = {"prefer_group_dispatch": "yes"}
 
         original = self.path.read_bytes()
-        for edit in (role_name, billing, threshold, lead_marker, foreign_role, bad_priority, added_role, bad_preference):
+        for edit in (role_name, blank_name, remove_lead, disable_lead, invalid_enabled, billing, threshold,
+                     lead_marker, foreign_role, bad_priority, added_role, no_candidates, bad_preference):
             state = dispatch_settings.load(self.records)
             with self.subTest(edit=edit.__name__):
                 edit(state)
@@ -141,6 +166,76 @@ class DeskDispatchSettingsTests(unittest.TestCase):
                     dispatch_settings.save(self.records, state)
                 self.assertEqual(failed.exception.code, "invalid_dispatch_config")
                 self.assertEqual(self.path.read_bytes(), original)
+
+    def test_role_order_add_delete_rename_enable_and_custom_guide_round_trip(self):
+        with patch("autoswarm.dispatch_inputs.read", side_effect=AssertionError("Desk must not probe providers")):
+            state = dispatch_settings.load(self.records)
+            lead, ordinary, _, legacy = state["settings"]["roles"]
+            ordinary.update(name="  Routine work  ", enabled=False)
+            ordinary["models"].reverse()
+            custom = {"id": CUSTOM_ID, "name": "New role", "models": [{"tool": "lead"}]}
+            state["settings"]["roles"] = [legacy, custom, ordinary, lead]
+            state["guides"][CUSTOM_ID] = "## My custom role\nRead the workspace first.\n"
+            fresh = dispatch_settings.save(self.records, state)
+
+        saved = self.records.config()["dispatch"]
+        self.assertEqual([role["id"] for role in saved["roles"]], ["custom", CUSTOM_ID, "ordinary", "lead"])
+        self.assertEqual(fresh, dispatch_settings.load(self.records))
+        self.assertTrue(fresh["settings"]["roles"][1]["enabled"])
+        self.assertEqual(saved["roles"][1]["guide"], state["guides"][CUSTOM_ID])
+        self.assertNotIn("secretary", fresh["guides"])
+        self.assertEqual(saved["roles"][2]["name"], "Routine work")
+        self.assertFalse(saved["roles"][2]["enabled"])
+        self.assertEqual((saved["roles"][2]["pick"], saved["roles"][2]["extra"]), ("order", 3))
+        self.assertEqual([model["extra"] for model in saved["roles"][2]["models"]], [5, 4])
+        for key in ("tools", "limits", "ask_first", "extra_setting"):
+            self.assertEqual(saved[key], self.config["dispatch"][key])
+
+        restored = dispatch_settings.save(self.records, {"revision": fresh["revision"], "settings": {},
+                                                        "guides": {CUSTOM_ID: "  "}})
+        self.assertEqual(restored["guides"][CUSTOM_ID], "")
+        self.assertNotIn("guide", self.records.config()["dispatch"]["roles"][1])
+
+    def test_packaged_defaults_match_the_documented_example(self):
+        example = Path(__file__).resolve().parents[2] / "docs/examples/dispatch.json"
+        self.assertEqual(read_json(dispatch_settings.DEFAULTS_PATH), read_json(example))
+
+    def test_default_restoration_is_scoped_and_handles_missing_tools(self):
+        config = self.records.config()
+        policy = config["dispatch"]
+        del policy["tools"]["claude"]
+        policy["tools"]["codex"]["enabled"] = False
+        policy["roles"][1].update(pick="spare", enabled=False, guide="# Local override")
+        write_json(self.path, config)
+        state = dispatch_settings.load(self.records)
+        defaults = state["defaults"]
+        default_roles = {role["id"]: role for role in defaults["roles"]}
+        self.assertEqual(set(default_roles), dispatch.BUILTIN_ROLES)
+        self.assertEqual(default_roles["deputy"]["models"], [{"tool": "lead", "priority": 1}])
+        self.assertIn("codex", {model["tool"] for model in default_roles["ordinary"]["models"]})
+        self.assertNotIn("agy", {model["tool"] for model in default_roles["frontend"]["models"]})
+        self.assertEqual(defaults["guides"]["ordinary"], dispatch.guide_markdown("ordinary"))
+        self.assertEqual(state["guides"]["ordinary"], "# Local override")
+
+        roles = state["settings"]["roles"]
+        roles[1] = default_roles["ordinary"]
+        roles.append(default_roles["deputy"])
+        fresh = dispatch_settings.save(self.records, {"revision": state["revision"], "settings": {"roles": roles},
+                                                      "guides": {"ordinary": defaults["guides"]["ordinary"]}})
+        saved = self.records.config()["dispatch"]
+        self.assertEqual(saved["roles"][1]["pick"], "order")
+        self.assertTrue(saved["roles"][1]["enabled"])
+        self.assertEqual(saved["roles"][1]["extra"], 3)
+        self.assertNotIn("guide", saved["roles"][1])
+        self.assertEqual(saved["roles"][0], policy["roles"][0])
+        self.assertEqual(saved["roles"][2:4], policy["roles"][2:4])
+        for key in ("tools", "limits", "ask_first", "extra_setting"):
+            self.assertEqual(saved[key], policy[key])
+
+        write = {"revision": fresh["revision"], "settings": {"ask_first": defaults["ask_first"]}}
+        reset = dispatch_settings.save(self.records, write)
+        self.assertEqual(reset["settings"]["ask_first"], defaults["ask_first"])
+        self.assertEqual(self.records.config()["dispatch"], {**saved, "ask_first": defaults["ask_first"]})
 
     def test_concurrent_edits_cannot_overwrite_one_another(self):
         state = dispatch_settings.load(self.records)

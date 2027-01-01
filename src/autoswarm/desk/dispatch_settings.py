@@ -4,16 +4,20 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from collections import defaultdict, deque
+from pathlib import Path
 
 from .. import dispatch, platform
 from ..records import Records, SwarmError, write_json
 
-ROLE_FIELDS = ("id", "name", "what", "pick", "fallback", "coordination")
+ROLE_FIELDS = ("id", "name", "what", "pick", "fallback", "coordination", "enabled")
 MODEL_FIELDS = ("tool", "model", "family", "effort", "priority")
 TOOL_FIELDS = ("name", "enabled", "billing", "models_off")
 LIMIT_FIELDS = ("stop_5h", "stop_weekly")
 TOOL_POOLS = {"codex": ("codex",), "agy": ("3p", "gemini"), "claude": ("claude",)}
+DEFAULTS_PATH = Path(__file__).resolve().parents[1] / "assets" / "dispatch-defaults.json"
+CUSTOM_ID = re.compile(r"custom_[0-9a-f]{32}")
 
 
 def _configured(config):
@@ -26,20 +30,35 @@ def _fields(value, keys):
     return {key: value[key] for key in keys if key in value}
 
 
+def _defaults(tools):
+    bundled = json.loads(DEFAULTS_PATH.read_text(encoding="utf-8"))
+    roles = bundled["roles"]
+    for role in roles:
+        role["enabled"] = True
+        role.setdefault("pick", "order")
+        role["models"] = [row for row in role["models"] if row["tool"] == "lead" or row["tool"] in tools] or [
+            {"tool": "lead", "priority": 1},
+        ]
+    return {"roles": roles, "guides": {role["id"]: dispatch.guide_markdown(role["id"]) for role in roles},
+            "ask_first": bundled["ask_first"]}
+
+
 def _snapshot(records, saved):
-    roles = [dict(_fields(role, ROLE_FIELDS), models=[_fields(model, MODEL_FIELDS) for model in role["models"]])
+    roles = [dict(_fields(role, ROLE_FIELDS), name=role.get("name") or role["id"], enabled=role.get("enabled", True),
+                  models=[_fields(model, MODEL_FIELDS) for model in role["models"]])
              for role in saved["roles"]]
     tools = {key: _fields(tool, TOOL_FIELDS) for key, tool in saved["tools"].items()}
     stored_limits = saved.get("limits", {})
     limits = {pool: {key: stored_limits.get(pool, {}).get(key, 1) for key in LIMIT_FIELDS}
               for tool, pools in TOOL_POOLS.items() for pool in pools if tool in tools or pool in stored_limits}
-    guides = {role["id"]: dispatch.guide_markdown(role["id"], saved)
-              for role in roles if role["id"] in dispatch.BUILTIN_ROLES}
-    revision_seed = json.dumps([os.path.normcase(str(records.home)), saved, guides], sort_keys=True, ensure_ascii=False)
+    defaults = _defaults(tools)
+    guides = {role["id"]: role.get("guide", defaults["guides"].get(role["id"], "")) for role in saved["roles"]}
+    revision_seed = json.dumps([os.path.normcase(str(records.home)), saved, guides, defaults],
+                               sort_keys=True, ensure_ascii=False)
     revision = hashlib.sha256(revision_seed.encode("utf-8")).hexdigest()
     return {"revision": revision,
             "settings": {"roles": roles, "tools": tools, "limits": limits, "ask_first": saved.get("ask_first", "")},
-            "guides": guides}
+            "guides": guides, "defaults": defaults}
 
 
 def load(records: Records) -> dict:
@@ -80,17 +99,38 @@ def _merge_models(previous, submitted):
 def _edit_roles(roles, submitted):
     dispatch._check(isinstance(submitted, list) and all(
         isinstance(role, dict) and isinstance(role.get("id"), str) and role.keys() <= set(ROLE_FIELDS) | {"models"}
-        for role in submitted), "Each role must retain an existing ID and valid setting fields")
-    by_id = {role["id"]: role for role in submitted}
-    dispatch._check(len(submitted) == len(by_id) and by_id.keys() == {role["id"] for role in roles},
-                    "Desk can edit existing roles only")
-    for role in roles:
-        update = by_id[role["id"]]
-        for key in ("name", "pick"):
-            dispatch._check(key not in update or update[key] == role.get(key), f"Role {key} is read-only in Desk")
-        role.update(_fields(update, ("what", "fallback", "coordination")))
+        for role in submitted), "Each role must contain an ID and valid setting fields")
+    previous = {role["id"]: role for role in roles}
+    ids = {role["id"] for role in submitted}
+    dispatch._check(len(submitted) == len(ids), "Each role needs a unique ID")
+    dispatch._check("lead" not in previous or "lead" in ids, "The lead role cannot be deleted")
+
+    edited, names = [], set()
+    for update in submitted:
+        role_id = update["id"]
+        exists = role_id in previous
+        dispatch._check(exists or role_id in dispatch.BUILTIN_ROLES or CUSTOM_ID.fullmatch(role_id),
+                        "New custom roles need a custom_ ID followed by 32 UUID hex digits")
+        role = dict(previous.get(role_id, {"id": role_id}))
+        previous_name = role.get("name") or role_id
+        name = update.get("name", previous_name if exists else None)
+        dispatch._check(dispatch._text(name), "Role names cannot be empty")
+        name = name.strip()
+        dispatch._check(name.casefold() not in names, "Role names must be unique")
+        names.add(name.casefold())
+        if not exists or name != previous_name:
+            role["name"] = name
+
+        enabled = update.get("enabled", role.get("enabled", True))
+        dispatch._check(type(enabled) is bool, "Role enabled must be a boolean")
+        dispatch._check(role_id != "lead" or enabled, "The lead role cannot be disabled")
+        if enabled != role.get("enabled", True):
+            role["enabled"] = enabled
+        role.update(_fields(update, ("what", "pick", "fallback", "coordination")))
         if "models" in update:
-            role["models"] = _merge_models(role["models"], update["models"])
+            role["models"] = _merge_models(role.get("models", []), update["models"])
+        edited.append(role)
+    return edited
 
 
 def _edit_limits(saved, submitted, visible):
@@ -105,15 +145,17 @@ def _edit_limits(saved, submitted, visible):
             saved.setdefault("limits", {}).setdefault(pool, {}).update(changed)
 
 
-def _edit_guides(roles, submitted, visible):
-    dispatch._check(isinstance(submitted, dict) and submitted.keys() <= visible.keys(),
-                    "Only existing built-in role guides can be edited")
+def _edit_guides(roles, submitted, previous_ids, defaults):
+    ids = previous_ids | {role["id"] for role in roles}
+    dispatch._check(isinstance(submitted, dict) and submitted.keys() <= ids,
+                    "Only configured role guides can be edited")
     for role in roles:
         role_id = role["id"]
         if role_id not in submitted:
             continue
         value = submitted[role_id]
-        if value is None or value == dispatch.guide_markdown(role_id):
+        dispatch._check(value is None or isinstance(value, str), "Role guides must be Markdown text")
+        if value is None or value == defaults.get(role_id) or (role_id not in defaults and not value.strip()):
             role.pop("guide", None)
         else:
             role["guide"] = value
@@ -134,9 +176,9 @@ def save(records: Records, payload: dict) -> dict:
         visible = current["settings"]
         dispatch._check(edited.get("tools", visible["tools"]) == visible["tools"], "Tool settings are read-only in Desk")
         if "roles" in edited:
-            _edit_roles(saved["roles"], edited["roles"])
+            saved["roles"] = _edit_roles(saved["roles"], edited["roles"])
         _edit_limits(saved, edited.get("limits", {}), visible["limits"])
-        _edit_guides(saved["roles"], payload.get("guides", {}), current["guides"])
+        _edit_guides(saved["roles"], payload.get("guides", {}), set(current["guides"]), current["defaults"]["guides"])
         if "ask_first" in edited and edited["ask_first"] != visible["ask_first"]:
             saved["ask_first"] = edited["ask_first"]
         after = _snapshot(records, dispatch._validate(saved))

@@ -4,9 +4,13 @@
 
 [简体中文](README.zh-CN.md)
 
-## Customize subagent roles
+## Choose a model for each kind of task
 
-Define a role for each subagent and give it a specific task. For example, one subagent can write code while another reviews the changes.
+Define custom roles for your subagents and assign a model to each role. For example, use GPT to write code and Gemini to write documentation and build web frontends.
+
+Save the rules once and the lead can use your chosen model for future tasks of the same kind. You can also give a role backup models to use when the first choice runs low on quota.
+
+![The UI and writing role uses Gemini first, with the lead’s host as a fallback](docs/assets/personal/roles-en.png)
 
 ## Choose a worker by quota
 

@@ -143,6 +143,31 @@ class RoleHandoffTests(unittest.TestCase):
         self.assertNotIn("brief", stopped["handoff"])
         self.assertEqual(len(list(self.records.calls())), 1)
 
+    def test_disabled_or_deleted_role_preserves_checkpoint_until_reenabled(self):
+        source = self.run_role("--background")
+        saved_role, = self.config["dispatch"]["roles"]
+        for edited_role, reason in (
+            (dict(saved_role, enabled=False, fallback="lead"), "role_disabled"),
+            (dict(saved_role, id="unrelated", name="ordinary"), "unknown_role"),
+        ):
+            with self.subTest(reason=reason):
+                self.config["dispatch"]["roles"] = [edited_role]
+                write_json(self.config_path, self.config)
+                self.read.reset_mock()
+                stopped, = self.owned(source, "wait")
+                self.assertEqual(stopped["outcome"], "failed")
+                self.assertEqual(stopped["error_code"], "quota_exhausted")
+                self.assertIn("checkpoint", stopped)
+                self.assertEqual(stopped["handoff"]["error_code"], reason)
+                self.assertFalse(stopped["handoff"]["started"])
+                self.assertNotIn("handoff_to", self.dispatch("inspect", source["call_id"]))
+                self.assertEqual(len(list(self.records.calls())), 1)
+                self.read.assert_not_called()
+        self.config["dispatch"]["roles"] = [dict(saved_role, enabled=True)]
+        write_json(self.config_path, self.config)
+        resumed, = self.owned(source, "wait")
+        self.assert_takeover(resumed)
+
     def test_unavailable_replacement_returns_lead_with_the_original_role(self):
         self.config["dispatch"]["roles"][0]["fallback"] = "lead"
         self.config["dispatch"]["tools"]["claude"]["enabled"] = False

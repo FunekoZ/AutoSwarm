@@ -152,6 +152,43 @@ class DispatchCliTests(unittest.TestCase):
         self.assertNotIn(self.config["dispatch"]["roles"][0]["what"], ordinary)
         self.assertEqual(custom, "role assignment")
 
+    def test_custom_role_guide_reaches_its_first_native_prompt(self):
+        guide = "# Data validation\n\nCheck the input before accepting the result."
+        self.add_role("custom", "Validate data", guide=guide)
+        self.assertEqual(self.dispatch("roles", "--role", "Validate data")["instructions"], guide)
+        with patch("autoswarm.dispatch_inputs.read", return_value=snapshot(53)):
+            call = self.run_role("Validate data")
+        result, = self.dispatch("wait", call["call_id"], "--call-events-only")
+        self.assertEqual(result["outcome"], "completed", result)
+        self.assertEqual(self.dispatch("inspect", call["call_id"])["role"], "custom")
+        prompt, = self.native_prompts()
+        self.assertIn(guide, prompt)
+        self.assertIn("role assignment", prompt)
+        self.assertNotIn(guide_section("ordinary"), prompt)
+
+    def test_disabled_role_is_hidden_and_refuses_preview_or_run_before_probing(self):
+        ordinary = self.config["dispatch"]["roles"][0]
+        ordinary.update(enabled=False, fallback="lead", what="Disabled role criterion")
+        write_json(self.config_path, self.config)
+        with patch("autoswarm.dispatch_inputs.read") as read:
+            roles = self.dispatch("roles")
+            self.assertEqual([role["id"] for role in roles["roles"]], ["secretary"])
+            self.assertNotIn(ordinary["what"], roles["instructions"])
+            summary = self.dispatch("roles", "--summary")
+            self.assertEqual([role["id"] for role in summary["roles"]], ["secretary"])
+            for lookup in ("ordinary", ordinary["name"], "普通任务", "常规任务"):
+                for args in (("roles", "--role", lookup), ("preview", "--role", lookup),
+                             ("run", "--role", lookup, "--cwd", str(self.root), "work")):
+                    with self.subTest(args=args), self.assertRaises(SwarmError) as denied:
+                        self.dispatch(*args)
+                    self.assertEqual(denied.exception.code, "role_disabled")
+            read.assert_not_called()
+        self.assert_no_call()
+        ordinary["enabled"] = True
+        write_json(self.config_path, self.config)
+        with patch("autoswarm.dispatch_inputs.read", return_value=snapshot(53)):
+            self.assertEqual(self.dispatch("preview", "--role", "常规任务")["decision"], "external")
+
     def test_same_host_returns_role_mechanism_without_dispatch(self):
         with patch("autoswarm.dispatch_inputs.read") as read:
             choice = self.run_role("secretary")

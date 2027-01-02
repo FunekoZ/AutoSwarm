@@ -15,9 +15,18 @@ import json
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 mode, *args = sys.argv[1:]
 future = round(time.time() + 3600)
+if mode.startswith("meet:"):
+    # Neither command answers until the other one is running too.
+    folder, deadline = Path(mode[5:]), time.time() + 15
+    (folder / args[0]).touch()
+    while len(list(folder.iterdir())) < 2:
+        if time.time() > deadline:
+            raise SystemExit(3)
+        time.sleep(0.02)
 if args == ["app-server"]:
     if mode == "timeout":
         print("private diagnostic", file=sys.stderr, flush=True)
@@ -108,6 +117,13 @@ class DispatchInputsTests(unittest.TestCase):
         self.assertGreater(gemini["weekly"]["reset"] - time.time(), 3500)
         self.assertEqual(claude["five_hour"], {"left": 0.99, "reset": None})
         self.assertIsNone(claude["weekly"])
+
+    def test_antigravity_reads_models_and_quota_at_the_same_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result = dispatch_inputs.read(config(antigravity="meet:" + folder), ["agy"])["agy"]
+        self.assertEqual(result["error"], "")
+        self.assertEqual(len(result["models"]), 2)
+        self.assertEqual(set(result["pools"]), {"gemini", "3p"})
 
     def test_missing_pool_preserves_other_pool_and_reports_diagnostic(self):
         result = dispatch_inputs.read(config(antigravity="agy-one-pool"), ["agy"])["agy"]

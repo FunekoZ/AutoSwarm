@@ -76,6 +76,25 @@ class DeskQuotaTests(unittest.TestCase):
         self.assertEqual(claude["status"], "metered")
         self.assertIsNone(claude["weekly"])
 
+    def test_local_part_asks_nobody_and_each_tool_is_checked_alone(self):
+        plan = {"enabled": True, "billing": "plan"}
+        self.configure({"codex": plan, "agy": plan, "claude": {"enabled": True, "billing": "metered"}})
+
+        def desk(*args):
+            return cli.dispatch(cli.parse_args(["desk", "quota", *args]), self.records)
+        report = desk("--local")
+        self.inputs.assert_not_called()
+        self.assertEqual(report["checking"], ["codex", "agy"])
+        self.assertEqual([row["status"] for row in report["pools"][:4]], ["unknown_quota"] * 3 + ["metered"])
+        self.assertEqual(len(report["usage"]), 14)
+
+        self.inputs.return_value = {"agy": {"pools": {"gemini": {"weekly": {"left": 75, "reset": NOW + DAY}, "stale": False}}}}
+        answer = desk("--tool", "agy")
+        self.inputs.assert_called_once_with(self.records.config(), ["agy"])
+        self.assertEqual([(row["id"], row["status"]) for row in answer["pools"]], [("gemini", "available"), ("3p", "unknown_quota")])
+        self.assertEqual([row["status"] for row in desk("--tool", "claude")["pools"]], ["metered"])
+        self.inputs.assert_called_once()
+
     def test_disabled_and_unconfigured_platforms_do_not_query(self):
         self.configure({"codex": {"enabled": False, "billing": "plan"}})
         report = quota.overview(self.records)

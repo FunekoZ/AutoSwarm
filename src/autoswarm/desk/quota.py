@@ -240,17 +240,44 @@ def _read_usage(tool, home, days, now):
             "tokens_per_day": sum(finished) / rate_days if rate_days else None}
 
 
-def overview(records):
-    """Report dispatch quota and logged tokens under the local native profiles."""
-    config = records.config()
-    settings = config.get("dispatch", {})
+def _to_check(settings):
     tools = settings.get("tools", {})
-    enabled = [tool for tool in QUOTA_SOURCES if tools.get(tool, {}).get("enabled") and tools[tool]["billing"] == "plan"]
-    inputs = dispatch_inputs.read(config, enabled) if enabled else {}
+    return [tool for tool in QUOTA_SOURCES if tools.get(tool, {}).get("enabled") and tools[tool]["billing"] == "plan"]
+
+
+def _pools(settings, inputs, now, only=None):
+    return [_pool_record(settings, pool, tool, inputs, now) for pool, tool in POOLS if only in (None, tool)]
+
+
+def _report(records, config, settings, inputs):
     now = time.time()
     today = datetime.fromtimestamp(now).date()
     days = [today - timedelta(days=age) for age in range(6, -1, -1)]
     home = Path.home()
-    return {"checked_at": now, "pools": [_pool_record(settings, pool, tool, inputs, now) for pool, tool in POOLS],
+    return {"checked_at": now, "pools": _pools(settings, inputs, now),
             "usage": [_read_usage(tool, home, days, now) for tool in USAGE_SOURCES] +
                      [provider_usage.read(tool, home, days, now, autoswarm_home=records.home, config=config) for tool in providers.EXTRA_TOOLS]}
+
+
+def overview(records):
+    """Report dispatch quota and logged tokens under the local native profiles."""
+    config = records.config()
+    settings = config.get("dispatch", {})
+    enabled = _to_check(settings)
+    return _report(records, config, settings, dispatch_inputs.read(config, enabled) if enabled else {})
+
+
+def local(records):
+    """The same report without asking any provider; `checking` lists the tools left for `check`."""
+    config = records.config()
+    settings = config.get("dispatch", {})
+    return {**_report(records, config, settings, {}), "checking": _to_check(settings)}
+
+
+def check(records, tool):
+    """One tool's pools, so that a slow provider does not hold back the others."""
+    config = records.config()
+    settings = config.get("dispatch", {})
+    inputs = dispatch_inputs.read(config, [tool]) if tool in _to_check(settings) else {}
+    now = time.time()
+    return {"checked_at": now, "pools": _pools(settings, inputs, now, only=tool)}

@@ -15,7 +15,10 @@ def register(commands) -> None:
     desk = commands.add_parser("desk", help="Desk identity and private assistant")
     desk_commands = desk.add_subparsers(dest="desk_command", required=True)
     desk_commands.add_parser("init", help="Initialize or restore the stable Desk controller")
-    desk_commands.add_parser("quota", help="Read subscription limits and recent local token usage")
+    item = desk_commands.add_parser("quota", help="Read subscription limits and recent local token usage")
+    part = item.add_mutually_exclusive_group()
+    part.add_argument("--local", action="store_true", help="Only what this computer knows, and which tools to check with --tool")
+    part.add_argument("--tool", choices=tuple(DISPATCH_TOOLS), help="Only this tool's subscription limits")
     item = desk_commands.add_parser("dispatch", help="Read dispatch preferences, list models or save edits from stdin")
     action = item.add_mutually_exclusive_group()
     action.add_argument("--save", action="store_true")
@@ -64,8 +67,10 @@ def register(commands) -> None:
 
 def dispatch(args, records, prompt_from):
     if args.desk_command == "quota":
-        from .quota import overview
-        return overview(records)
+        from . import quota
+        if args.tool:
+            return quota.check(records, args.tool)
+        return quota.local(records) if args.local else quota.overview(records)
     if args.desk_command == "dispatch":
         if args.models:
             from ..dispatch_inputs import model_choices

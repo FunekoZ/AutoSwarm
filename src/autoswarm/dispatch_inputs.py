@@ -219,14 +219,18 @@ def _agy_models(command):
 
 def _agy(command):
     ids, pools, errors = [], {}, []
+    # Each command signs in and waits for the service on its own, so run them side by side.
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        listing = executor.submit(_agy_models, command)
+        usage = executor.submit(_capture, command, "usage", "--json")
     try:
-        ids = _agy_models(command)
+        ids = listing.result()
     except PROBE_ERRORS:
         pass
     if not ids:
         errors.append("Antigravity model listing unavailable")
     try:
-        pools = _agy_pools(json.loads(_capture(command, "usage", "--json")))
+        pools = _agy_pools(json.loads(usage.result()))
     except (*PROBE_ERRORS, KeyError, TypeError, ValueError):
         pass
     if len(pools) < 2:

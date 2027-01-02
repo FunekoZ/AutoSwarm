@@ -567,7 +567,8 @@ app.whenReady().then(async () => {
     else if (action === 'save' && value?.revision && value.settings) {
       args = ['desk', 'dispatch', '--save'];
       input = JSON.stringify(value);
-    } else if (action === 'quota') args = ['desk', 'quota'];
+    } else if (action === 'quota' && value === undefined) args = ['desk', 'quota', '--local'];
+    else if (action === 'quota' && DISPATCH_TOOLS.has(value)) args = ['desk', 'quota', '--tool', value];
     else if (action === 'preview' && typeof value === 'string' && value.length > 0) args = ['preview', '--role=' + value];
     else throw Error('Invalid dispatch action');
     const result = await cli(args, input, home);

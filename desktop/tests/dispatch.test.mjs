@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import agents from '../renderer/agents.json' with { type: 'json' };
 import EN from '../renderer/locale-en.json' with { type: 'json' };
 import { setLanguage, t } from '../renderer/i18n.mjs';
-import { tools, pools, reason, quotaPage } from '../renderer/funekoz.mjs';
+import { tools, pools, reason, quotaPage, recheck, withLocal, withTool } from '../renderer/funekoz.mjs';
 import { installSection } from '../renderer/install.mjs';
 import { choices } from '../renderer/dispatch-picker.mjs';
 import { effortDisabled, applyModelField, resetLimitsDefaults, models, limitsPane, previewPane,
@@ -456,6 +456,44 @@ test('quotaPage omits collapsible inactive bars, shows monthly only when present
   assert.match(enHtml, /not zero/);
   const enDoneHtml = quotaPage({ report: { checked_at: now, pools: allActivePools, usage: allUsage } }, true, info => installSection({ installers }, allInstalled, true, info));
   assert.match(enDoneHtml, /All supported platforms are installed and configured\./);
+});
+
+test('each platform updates as it answers, and keeps its last reading with that time until then', () => {
+  const now = 1798850000;
+  const plan = { billing: 'plan', enabled: true }, unknown = { ...plan, status: 'unknown_quota' };
+  const weekly = (left, reset = now + 200000) => ({ weekly: { left, reset, percent_per_hour: 1 } });
+  const row = (report, loading = true) => Object.fromEntries(quotaPage({ report, loading }, true).split('<div class="q-row">').slice(1)
+    .map((html, index) => [report.pools[index].id, html.replace(/<section class="q-usage">[\s\S]*/, '')]));
+  setLanguage('zh');
+  assert.match(quotaPage({ loading: true }, true), /正在查询额度与本机用量…/);
+
+  // First visit: local rows appear, then each tool on its own.
+  const local = { checked_at: now, usage: [], checking: ['codex', 'agy'], pools: [makePool('codex', 'codex', unknown),
+    makePool('gemini', 'agy', unknown), makePool('3p', 'agy', unknown), makePool('claude', 'claude', { billing: 'metered', enabled: true, status: 'metered' })] };
+  const first = withLocal(local);
+  assert.match(quotaPage({ report: first, loading: true }, true), /role="status">正在查询 Codex、Antigravity…</);
+  assert.match(row(first).codex, /正在查询…/);
+  assert.match(row(first).claude, /按量计费/);
+  const codex = withTool(first, 'codex', { checked_at: now + 2, pools: [makePool('codex', 'codex', { ...plan, status: 'available', ...weekly(64) })] });
+  assert.match(quotaPage({ report: codex, loading: true }, true), /role="status">正在查询 Antigravity…</);
+  assert.match(row(codex).codex, /可派发[\s\S]*64%/);
+  assert.match(row(codex).gemini, /正在查询…/);
+  const done = withTool(codex, 'agy', { checked_at: now + 8, pools: [makePool('gemini', 'agy', { ...plan, status: 'available', ...weekly(30, now + 60) }), makePool('3p', 'agy', { ...plan, status: 'available', ...weekly(90) })] });
+  assert.deepEqual([done.checking, done.checked_at], [[], now + 8]);
+  assert.match(quotaPage({ report: done }, true), /role="status">更新于 /);
+
+  // Next visit: last readings at once, a window that has reset since is greyed, and new limits apply.
+  const reopened = recheck(done, now + 60);
+  assert.deepEqual(reopened.checking, ['codex', 'agy']);
+  assert.match(row(reopened).codex, /正在查询…[\s\S]* 的读数[\s\S]*64%/);
+  assert.match(row(reopened).gemini, /q-window stale/);
+  assert.match(row(reopened)['3p'], /q-window "/);
+  const limits = { stop_5h: 1, stop_weekly: 70 };
+  const second = withLocal({ ...local, pools: local.pools.map(pool => ({ ...pool, limits })) }, reopened);
+  assert.match(row(second).codex, /q-window below[\s\S]*64%[\s\S]*停派线 70%/);
+  // No answer: the old reading stays, marked as out of date. Without one, the quota is unknown.
+  assert.match(row(withTool(second, 'codex')).codex, /读数过期[\s\S]*64%/);
+  assert.match(row(withTool(first, 'codex')).codex, /额度未知/);
 });
 
 test('every t() Chinese key used by dispatch, quota, install and canvas renderer modules has an English translation', () => {

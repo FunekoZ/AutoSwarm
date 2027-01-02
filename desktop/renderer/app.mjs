@@ -1,7 +1,7 @@
 import { marked } from '../node_modules/marked/lib/marked.esm.js';
 import DOMPurify from '../node_modules/dompurify/dist/purify.es.mjs';
 import { project, providers, labels, count, taskTitle, logoFile } from './model.mjs';
-import { escape, quotaPage, handoffStatus, handoffDetails } from './funekoz.mjs';
+import { escape, quotaPage, recheck, withLocal, withTool, handoffStatus, handoffDetails } from './funekoz.mjs';
 import { installSection, captureInstallView, restoreInstallView, patchInstallOutput } from './install.mjs';
 import { createEditor } from './dispatch-editor.mjs';
 import { createCanvas } from './canvas.mjs';
@@ -56,18 +56,37 @@ function openEditor(target) {
   const home = data.home;
   target.open((action, value) => desk.dispatch(home, action, value));
 }
+// Kept for the next visit: a fresh check waits for each platform's service, some for several seconds.
+const LAST_QUOTA = 'autoswarm-desk-quota';
+function keepReport(home, report) {
+  try { localStorage.setItem(LAST_QUOTA, JSON.stringify({ home, report })); } catch { /* The next visit starts empty. */ }
+}
+function lastReport(home) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAST_QUOTA));
+    return saved?.home === home ? saved.report : undefined;
+  } catch { return undefined; }
+}
 async function loadQuota() {
   if (quotaState.loading || isDemo || !assistantSettings.ready) return;
-  const epoch = ++quotaEpoch;
-  quotaState = {...quotaState, loading:true, error:''};
+  const epoch = ++quotaEpoch, home = data.home;
+  const last = quotaState.report || lastReport(home);
+  const show = change => {
+    if (epoch !== quotaEpoch) return;
+    quotaState = {...quotaState, ...change(quotaState)};
+    if (quotaState.report) keepReport(home, quotaState.report);
+    if (funekozPage === 'quota') render();
+  };
+  quotaState = {report:last && recheck(last), loading:true, error:''};
   render();
   try {
-    const report = await desk.dispatch(data.home, 'quota');
-    if (epoch === quotaEpoch) quotaState = {report};
-  } catch (failure) {
-    if (epoch === quotaEpoch) quotaState = {report:quotaState.report, error:failure.message};
-  }
-  if (epoch === quotaEpoch && funekozPage === 'quota') render();
+    const local = await desk.dispatch(home, 'quota');
+    show(({report}) => ({report:withLocal(local, report)}));
+    await Promise.all((local.checking || []).map(tool => desk.dispatch(home, 'quota', tool).then(
+      answer => show(({report}) => ({report:withTool(report, tool, answer)})),
+      failure => show(({report}) => ({report:withTool(report, tool), error:failure.message})))));
+  } catch (failure) { show(() => ({error:failure.message})); }
+  show(() => ({loading:false}));
 }
 async function loadInstallers(refresh = false) {
   if (installState.loading || isDemo || browserPreview || !assistantSettings.ready || !desk.installers) return;

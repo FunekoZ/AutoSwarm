@@ -79,9 +79,36 @@ function usageTable(active) {
     <p>${t('仅统计本机日志。日均按有记录的完整日期计算，至少需要两天。横线表示无可用读数，不等于零。')}</p></section>`;
 }
 
+// Each platform is asked on its own and `report.checking` names the tools still being asked, so a row
+// changes as soon as its platform answers. Until then it keeps its last reading, marked with that reading's time.
+const expired = (pool, now) => [pool.five_hour, pool.weekly, pool.monthly].some(window => window?.reset && window.reset <= now);
+/** The last report, shown while a new check starts. */
+export function recheck(last, now = Date.now() / 1000) {
+  return {...last, checking: [...new Set(last.pools.filter(pool => pool.enabled && pool.billing === 'plan').map(pool => pool.tool))],
+    pools: last.pools.map(pool => expired(pool, now) ? {...pool, stale:true} : pool)};
+}
+/** What this computer knows by itself, with the last readings of the tools it still has to ask. */
+export function withLocal(local, last) {
+  const earlier = new Map((last?.pools || []).filter(hasAnyWindow).map(pool => [pool.id, pool]));
+  return {...local, pools: local.pools.map(pool => local.checking?.includes(pool.tool) && earlier.has(pool.id)
+    ? {...earlier.get(pool.id), limits: pool.limits} : pool)};
+}
+/** One tool's answer; with none, its last reading is out of date. */
+export function withTool(report, tool, answer) {
+  const fresh = new Map((answer?.pools || []).map(pool => [pool.id, {...pool, checked_at: answer.checked_at}]));
+  const unanswered = pool => hasAnyWindow(pool) ? {...pool, stale:true, status:'stale'} : pool;
+  return {...report, checked_at: answer?.checked_at || report.checked_at, checking: report.checking.filter(key => key !== tool),
+    pools: report.pools.map(pool => pool.tool === tool ? fresh.get(pool.id) || unanswered(pool) : pool)};
+}
+function poolStatus(pool, checking) {
+  if (!checking) return `<span class="q-status ${escape(pool.status)}">${escape(reason(pool.status))}</span>${sourceNote(pool)}`;
+  return `<span class="q-status checking">${t('正在查询…')}</span>${pool.checked_at && hasAnyWindow(pool) ? `<span class="q-source">${t('{time} 的读数', {time:date(pool.checked_at)})}</span>` : ''}`;
+}
+
 export function quotaPage({report, loading, error}, ready, extra = () => '') {
+  const checking = loading && report?.checking || [];
   const controls = `<div class="q-actions">
-    <span role="status">${!ready ? t('正在连接记录目录…') : loading ? t('正在查询额度与本机用量…') : report ? t('更新于 {time}',{time:date(report.checked_at)}) : ''}</span>
+    <span role="status">${!ready ? t('正在连接记录目录…') : loading ? checking.length ? t('正在查询 {agents}…',{agents:checking.map(tool=>tools[tool] || tool).join(t('、'))}) : t('正在查询额度与本机用量…') : report ? t('更新于 {time}',{time:date(report.checked_at)}) : ''}</span>
     <button type="button" class="small-button" data-action="quota-installs" ${ready?'':'disabled'}>${icon('download')}${t('安装 CLI')}</button>
     <button class="small-button" data-action="quota-limits" aria-haspopup="dialog" ${ready?'':'disabled'}>${icon('settings')}${t('额度停派线')}</button>
     <button class="small-button" data-action="quota-refresh" ${!ready || loading?'disabled':''}>${icon('reload')}${t('刷新')}</button>
@@ -120,7 +147,7 @@ export function quotaPage({report, loading, error}, ready, extra = () => '') {
     const poolGrid = activePools.length ? `<div class="q-grid${showMonthly ? ' has-monthly' : ''}">
         <div class="q-row q-head"><span>${t('额度池')}</span><span>${t('5 小时')}</span><span>${t('每周')}</span>${showMonthly ? `<span>${t('每月')}</span>` : ''}</div>
         ${activePools.map(pool=>`<div class="q-row"><div class="q-name">${iconFor(pool.tool)}<div><b>${escape(pools[pool.id] || pool.id)}</b>
-          <div class="q-badges"><span class="q-status ${escape(pool.status)}">${escape(reason(pool.status))}</span>${sourceNote(pool)}</div></div></div>
+          <div class="q-badges">${poolStatus(pool, checking.includes(pool.tool))}</div></div></div>
           ${windowCell(pool,'five_hour','stop_5h','5 小时')}${windowCell(pool,'weekly','stop_weekly','每周')}${showMonthly ? windowCell(pool,'monthly','stop_monthly','每月') : ''}</div>`).join('')}
       </div>` : `<p class="q-empty-state">${t('暂无已配置或有本机用量的平台。')}</p>`;
     body = `<section><h2>${t('套餐剩余额度')}</h2>

@@ -62,6 +62,8 @@ The lead runs `autoswarm lead-transfer` to preview quota and candidates before l
 
 Open **Quota and usage** in the sidebar to compare balances, reset times and average usage rates for the current window. Gemini and Claude appear on separate Antigravity rows, Claude Code has its own entry, and a **Monthly** column appears when an active pool reports a monthly balance. Uninstalled CLIs and installed-but-unconfigured platforms with no local usage appear together in **Not installed or not configured** at the bottom of the page, along with their quota and usage source notes. Only subscription readings determine the remaining balance—seven-day token totals come from local logs and never substitute for subscription quota.
 
+Each platform is checked separately, so a row updates as soon as its platform answers, without waiting for the slowest one. Until then it shows **Checking…** with the last reading and its time. If a check fails, the last reading stays and is marked **Stale**.
+
 ![Example subscription balances and seven days of sample token usage](../docs/assets/FunekoZ/quota-en.png)
 
 Select **Quota limits** at the top right. Codex, Antigravity (Gemini / Claude) and Claude Code use `stop_5h` and `stop_weekly`, the 11 newly added CLIs add `stop_monthly`. Every threshold defaults to **1%**, and **0% remaining always stops automatic dispatch** even if a threshold is set to `0`. Automatic assignments stop when any reported window falls below its limit. Monthly balances do not factor into weekly headroom tie-breaking. Saving here updates only the limits.

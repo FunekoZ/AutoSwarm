@@ -111,9 +111,10 @@ def work(text, request, done=None):
 
 
 def start(text, request=None, done=None):
-    global stop, work_thread, turn
+    global stop, work_thread
+    # Keep the turn ID already acknowledged by turn/start through steering
+    # and completion. Other transports do not use a turn ID here.
     stop = threading.Event()
-    turn = "turn-" + uuid.uuid4().hex
     work_thread = threading.Thread(target=work, args=(text, request, done), daemon=True)
     work_thread.start()
 

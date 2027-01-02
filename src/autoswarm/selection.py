@@ -109,7 +109,7 @@ def configure_acp(native, result, done):
         elif effort and not effort_applied:
             effort_applied = True
             selected = effort
-            control = next((item for item in configs if item.get("id") in {"thought_level", "reasoning_effort", "reasoningEffort", "effort", "reasoning"}), None)
+            control = next((item for item in configs if item.get("id") in {"thought_level", "reasoning_effort", "reasoningEffort", "effort", "reasoning", "thinking"}), None)
             control = control or next((item for item in configs if item.get("category") in {"thought_level", "reasoning_effort"}), None)
         else:
             done()

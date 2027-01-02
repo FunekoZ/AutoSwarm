@@ -5,10 +5,59 @@ import { icon } from './icons.mjs';
 import { escape as h, pools, tools, reason } from './personal.mjs';
 
 const tabs = { roles:'角色与模型', ask:'先问我', preview:'派发预览' };
+const LEGACY_FAMILY_TOOLS = new Set(['codex', 'agy', 'claude']);
+const NO_EFFORT_TOOLS = new Set(['cursor', 'jiuwen']);
+const LIMIT_FIELDS = [['stop_5h','5 小时'], ['stop_weekly','每周'], ['stop_monthly','每月']];
 const options = (items, chosen) => Object.entries(items).map(([key, label])=>
   `<option value="${h(key)}" ${key === chosen?'selected':''}>${h(label)}</option>`).join('');
 const candidates = role => role.models.map((row,i) => ({...row,priority:row.priority ?? (role.pick === 'spare' ? 1 : i+1)}));
 const title = role => h(role.name || t('未命名角色'));
+
+export function effortDisabled(tool, kind) {
+  return NO_EFFORT_TOOLS.has(tool) || (tool === 'agy' && kind === 'model');
+}
+
+export function applyModelField(row, key, raw) {
+  if (key === 'tool') {
+    row.tool = raw;
+    delete row.model;
+    delete row.family;
+    delete row.effort;
+    if (row.tool !== 'lead') {
+      if (LEGACY_FAMILY_TOOLS.has(row.tool)) row.family = '';
+      else row.model = '';
+    }
+    if (row.tool === 'agy') row.effort = 'high';
+  } else if (key === 'kind') {
+    const next = raw;
+    const name = row.model ?? row.family ?? '';
+    delete row.model;
+    delete row.family;
+    row[next] = name;
+    if (effortDisabled(row.tool, next)) delete row.effort;
+    else if (row.tool === 'agy' && next === 'family' && !row.effort) row.effort = 'high';
+  } else if (key === 'priority') {
+    row.priority = raw === '' ? null : Number(raw);
+  } else if (key === 'effort') {
+    if (effortDisabled(row.tool, Object.hasOwn(row, 'model') ? 'model' : 'family')) delete row.effort;
+    else if (raw.trim()) row.effort = raw.trim();
+    else delete row.effort;
+  } else if (key === 'name') {
+    const kind = Object.hasOwn(row, 'model') ? 'model' : 'family';
+    row[kind] = raw.trim();
+    if (effortDisabled(row.tool, kind)) delete row.effort;
+  }
+}
+
+export function resetLimitsDefaults(limits, defaultLimits) {
+  for (const [pool, values] of Object.entries(limits)) {
+    const fallback = defaultLimits?.[pool];
+    for (const [key] of LIMIT_FIELDS) {
+      if (Object.hasOwn(values, key)) values[key] = fallback?.[key] ?? 1;
+    }
+  }
+}
+
 function roleMenu(roles, selected, editable) {
   const add = editable ? `<button class="small-button" data-edit="add-role">${icon('plus')}${t('新增角色')}</button>` : '';
   return add + roles.map((role, i) => {
@@ -22,24 +71,35 @@ function roleMenu(roles, selected, editable) {
   }).join('');
 }
 
-function models(role, settings) {
-  const available = {lead:t('与主智能体相同'), ...Object.fromEntries(Object.keys(settings.tools).filter(key=>Object.hasOwn(tools,key)).map(key=>[key, tools[key]]))};
+export function models(role, settings) {
+  const available = {
+    lead: t('与主智能体相同'),
+    ...Object.fromEntries(Object.keys(tools).filter(key => Object.hasOwn(settings.tools, key)).map(key => [key, tools[key]]))
+  };
   return `<div class="dp-between"><h3>${t('候选模型')}</h3><button class="small-button" data-edit="add">${icon('plus')}${t('添加候选')}</button></div>
     <p>${t('数字越小优先级越高，优先级相同时按周额度富余派发。')}</p>
     <div class="dp-candidates">
       ${candidates(role).map((row,i)=>{
         const type = Object.hasOwn(row,'model') ? 'model' : 'family', local = row.tool === 'lead';
-        const exactAgy = row.tool === 'agy' && type === 'model';
         const alias = row.tool === 'claude';
+        const inModel = (row.tool === 'agy' && type === 'model') || row.tool === 'cursor';
+        const noEffort = effortDisabled(row.tool, type);
         const placeholder = type === 'model' ? t('输入完整型号') : alias ? t('输入别名') : t('输入系列名');
+        const effortPlaceholder = inModel ? t('由型号决定') : row.tool === 'jiuwen' ? t('无强度') : t('默认');
+        const effortAttrs = noEffort ? 'disabled' : row.tool === 'agy' ? 'required' : '';
+        const kindOptions = { family: alias ? t('系列别名') : t('系列最新版'), model: t('指定型号') };
+        const nameInput = combo('name', row[type], placeholder, 'required');
+        const effortInput = (local || noEffort)
+          ? `<input data-key="effort" value="${h(row.effort)}" autocomplete="off" spellcheck="false" placeholder="${h(effortPlaceholder)}" ${effortAttrs}>`
+          : combo('effort', row.effort, effortPlaceholder, effortAttrs);
         return `<div class="dp-model" data-index="${i}">
           ${grip('model',role.models.length<2)}
           <label>${t('优先级')}<input type="number" data-key="priority" value="${row.priority}" min="1" step="1" required></label>
           <label>${t('平台')}<select data-key="tool">${options({...available,[row.tool]:available[row.tool] || row.tool},row.tool)}</select></label>
           ${local ? `<span class="dp-local">${t('使用主智能体所在工具')}</span>` :
-            `<label>${t('匹配方式')}<select data-key="kind">${options({family:alias?t('系列别名'):t('系列最新版'),model:t('指定型号')},type)}</select></label>
-            <label>${type === 'model' ? t('完整型号') : alias ? t('模型别名') : t('模型系列')}${combo('name',row[type],placeholder,'required')}</label>`}
-          <label>${t('强度')}${combo('effort',row.effort,exactAgy?t('由型号决定'):t('默认'),exactAgy?'disabled':row.tool==='agy'?'required':'')}</label>
+            `<label>${t('匹配方式')}<select data-key="kind">${options(kindOptions,type)}</select></label>
+            <label>${type === 'model' ? t('完整型号') : alias ? t('模型别名') : t('模型系列')}${nameInput}</label>`}
+          <label>${t('强度')}${effortInput}</label>
           <button data-edit="remove" class="icon-button" aria-label="${t('移除候选')}" ${role.models.length<2?'disabled':''}>${icon('trash')}</button>
         </div>`;
       }).join('')}
@@ -70,21 +130,33 @@ function rolePane(role, draft, detail) {
       `<label class="dp-label">${t('启用条件')}<textarea rows="3" data-field="what" placeholder="${t('写明启用门槛和例外情况')}">${h(role.what)}</textarea></label>
       ${transfer}${models(role,settings)}`}`;
 }
-function limitsPane(settings) {
-  const rows = Object.keys(pools).filter(key => Object.hasOwn(settings.limits,key));
+export function limitsPane(settings) {
+  const rows = [
+    ...Object.keys(pools).filter(key => Object.hasOwn(settings.limits, key)),
+    ...Object.keys(settings.limits).filter(key => !Object.hasOwn(pools, key))
+  ];
+  const hasMonthly = rows.some(pool => Object.hasOwn(settings.limits[pool], 'stop_monthly'));
   return `<p>${t('任一已知周期的剩余额度低于对应百分比时停止自动派发。按量计费的账号仍需授权。')}</p>
-    ${rows.map(pool=>`<div class="dp-limit">
-      <strong>${h(pools[pool] || pool)}</strong>
-      ${[['stop_5h','5 小时'],['stop_weekly','每周']].map(([k,label])=>`<label>${t(label)} (%)<input data-pool="${h(pool)}" data-limit="${k}" type="number" min="0" max="100" step="any" required value="${h(settings.limits[pool][k])}"></label>`).join('')}
-    </div>`).join('')}`;
+    <div class="dp-limits${hasMonthly ? ' dp-limits-monthly' : ''}">
+      <div class="dp-limit dp-limit-head"><span>${t('额度池')}</span>
+        ${LIMIT_FIELDS.slice(0,hasMonthly?3:2).map(([,label])=>`<span>${t(label)} (%)</span>`).join('')}
+      </div>
+    ${rows.map(pool=>{
+      const entry = settings.limits[pool];
+      const fields = LIMIT_FIELDS.filter(([k]) => Object.hasOwn(entry, k));
+      return `<div class="dp-limit">
+        <strong>${h(pools[pool] || pool)}</strong>
+        ${fields.map(([k,label])=>`<label data-label="${t(label)} (%)"><input data-pool="${h(pool)}" data-limit="${k}" aria-label="${h(pools[pool] || pool)} · ${t(label)} (%)" type="number" min="0" max="100" step="any" required value="${h(entry[k])}"></label>`).join('')}
+      </div>`;
+    }).join('')}</div>`;
 }
-function previewPane(role, preview, dirty) {
+export function previewPane(role, preview, dirty) {
   if (role.enabled===false) return `<h2>${title(role)}</h2><p>${t('此角色已停用，不参与派发。')}</p>`;
   return `<div class="dp-between"><h2>${title(role)}</h2><button class="secondary" data-edit="preview" ${dirty?'disabled':''}>${icon('reload')}${t('预览选人')}</button></div>
     <p>${dirty?t('先保存修改，再预览选人。'):t('按已保存的规则查询当前候选和额度，不发送任务。')}</p>
     ${!preview?'':`<div class="dp-result"><strong>${preview.fallback?(preview.decision==='ask'?t('无可用候选，先询问用户'):t('无可用候选，交回主智能体')):t('当前派发顺序')}</strong>
       ${preview.candidates.map(c=>`<div class="${c.selected?'dp-chosen':''}"><span>${h(c.priority)}</span>
-        <b>${h(c.tool==='lead'?t('与主智能体相同'):tools[c.tool] || c.tool)} ${h(c.model)} <small>${h(c.effort)}</small></b>
+        <b>${h(c.tool==='lead'?t('与主智能体相同'):tools[c.tool] || c.tool)}${c.model?` ${h(c.model)}`:''}${c.effort?` <small>${h(c.effort)}</small>`:''}</b>
         <span>${c.selected?t('首选'):c.reason?h(reason(c.reason)):t('备选')}</span></div>`).join('')}</div>`}`;
 }
 
@@ -139,7 +211,8 @@ export function createEditor(root, {limitsOnly = false, onSave} = {}) {
     }
     const titleBar = limitsOnly ? `<div class="dialog-heading"><h2 id="quota-limits-title">${t('额度停派线')}</h2><button data-edit="close" class="icon-button" aria-label="${t('关闭')}">${icon('close')}</button></div>` : '';
     root.innerHTML = `${titleBar}
-      <fieldset>${headings ? `<div class="dp-tabs">${headings}</div>` : ''}<div class="dp-scroll">${content}</div></fieldset>
+      ${limitsOnly ? `<div class="dp-scroll"><fieldset>${content}</fieldset></div>`
+        : `<fieldset><div class="dp-tabs">${headings}</div><div class="dp-scroll">${content}</div></fieldset>`}
       <div class="dp-foot">
         ${pane==='preview' && !limitsOnly?'':`<button class="secondary dp-defaults" data-edit="defaults">${t('恢复默认')}</button>`}
         <span role="status" class="dp-status"></span><button data-edit="reload" class="secondary">${t('重新读取')}</button>
@@ -205,30 +278,22 @@ export function createEditor(root, {limitsOnly = false, onSave} = {}) {
     else if (d.field==='what' || d.field==='fallback' || d.field==='transfer_mode') role[d.field]=el.value;
     else if (d.limit) draft.settings.limits[d.pool][d.limit]=el.value===''?null:Number(el.value);
     else if (d.key) {
-      const row=role.models[Number(el.closest('[data-index]').dataset.index)];
-      if (d.key==='tool') {
-        row.tool=el.value;
-        delete row.model; delete row.family;
-        if(row.tool!=='lead')row.family='';
-        if(row.tool==='agy' && !row.effort)row.effort='high';
-      } else if (d.key==='kind') {
-        const name=row.model ?? row.family;
-        delete row.model;delete row.family;row[el.value]=name;
-        if(row.tool==='agy' && el.value==='model')delete row.effort;
-        if(row.tool==='agy' && el.value==='family' && !row.effort)row.effort='high';
-      } else if (d.key==='priority') row.priority=el.value===''?null:Number(el.value);
-      else if (d.key==='effort') {if(el.value.trim())row.effort=el.value.trim();else delete row.effort;}
-      else if (d.key==='name')row[Object.hasOwn(row,'model')?'model':'family']=el.value.trim();
+      const rowEl=el.closest('[data-index]');
+      const row=role.models[Number(rowEl.dataset.index)];
+      const hadEffort=Object.hasOwn(row,'effort');
+      applyModelField(row, d.key, el.value);
       if (['tool','kind'].includes(d.key)) draw();
+      else if (hadEffort && !Object.hasOwn(row,'effort')) {
+        const effortInput=rowEl.querySelector('[data-key="effort"]');
+        if (effortInput && effortInput.disabled) effortInput.value='';
+      }
     }
     preview=null;controls();
   });
   function restoreDefaults() {
     const {settings, defaults} = draft;
     if (limitsOnly) {
-      for (const values of Object.values(settings.limits)) {
-        values.stop_5h=1; values.stop_weekly=1;
-      }
+      resetLimitsDefaults(settings.limits, defaults?.limits);
     } else if (pane==='ask') settings.ask_first=defaults.ask_first;
     else {
       if (!window.confirm(t('恢复默认角色会移除新增角色，并重置角色、模型和详细职责。保存修改后生效。'))) return;
@@ -246,7 +311,7 @@ export function createEditor(root, {limitsOnly = false, onSave} = {}) {
     let name=t('新角色');
     for(let i=2;roles.some(r=>r.name===name);i++) name=t('新角色')+' '+i;
     const template = draft.defaults.roles.find(role => role.id === 'ordinary');
-    roles.push({id,name,what:'',enabled:true,pick:'order',fallback:'lead',models:structuredClone(template.models)});
+    roles.push({id,name,what:'',enabled:true,pick:'order',fallback:'lead',models:structuredClone(template?.models || [{tool:'lead',priority:1}])});
     draft.guides[id]='';
     index=roles.length-1; detail=false; preview=null;
     draw();

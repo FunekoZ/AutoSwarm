@@ -49,6 +49,7 @@ def _execute(records: Records, call_id: str) -> int:
                 path = records.home / "session-locks" / key
                 session_lock = platform.session_lease(path)
             env = dict(os.environ)
+            env.pop("AUTOSWARM_OPENCODE_GO_KEY", None)  # Only the read-only quota probe uses this key.
             # Existing credentials/config stay native. Caller identity must not
             # be inherited as the identity of a newly created child. Codex's
             # registered-Core flag is also app-local; standalone CLIs use their
@@ -83,7 +84,7 @@ def _execute(records: Records, call_id: str) -> int:
                             write_json(directory / "handle.json", handle)
 
                 native = Native(records, task, process, output, session_changed, progress)
-                if task["provider"] in {"codex", "claude-code", "antigravity"} and not task.get("message_only"):
+                if not task.get("message_only"):
                     from .handoff import Checkpoint
                     native.checkpoint = Checkpoint(task)
                 native.tap = capture

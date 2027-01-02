@@ -7,16 +7,35 @@ import threading
 import urllib.parse
 import urllib.request
 import urllib.error
+import uuid
+from collections import deque
 from dataclasses import dataclass, field
 
 from . import __version__
 from .approvals import Broker
+from .quota_signals import opencode_http_quota
 from .records import SwarmError
 
 # Claude Code reads input written during a turn at its next tool boundary; with
 # none left it runs that input as a follow-up turn right after the result.
 CLAUDE_FOLLOWUP_GRACE = 3.0
 from .providers import ACP_PROVIDERS, ANTIGRAVITY_LOGIN
+
+OPENCODE_EDIT_TOOLS = {"edit", "write", "apply_patch", "multiedit"}
+OPENCODE_READ_TOOLS = {"read", "glob", "grep", "list", "webfetch", "websearch", "todoread"}
+
+
+def opencode_step(part):
+    state, tool, key = part.get("state"), part.get("tool"), part.get("id")
+    if part.get("type") != "tool" or not isinstance(state, dict) or not isinstance(key, str) or not isinstance(tool, str):
+        return None
+    if tool in OPENCODE_READ_TOOLS:
+        return None
+    status = {"completed": "completed", "error": "failed"}.get(state.get("status"), "unconfirmed")
+    action = "edit" if tool in OPENCODE_EDIT_TOOLS else "execute" if tool == "bash" else "other"
+    args = state.get("input")
+    path = args.get("filePath") if tool in OPENCODE_EDIT_TOOLS and isinstance(args, dict) else None
+    return key, action, status, [path]
 
 
 @dataclass
@@ -46,6 +65,8 @@ class Native:
         self.rpc_errors = {}
         self.turn_done = threading.Event()
         self.turn_id = None
+        self.turn_interrupting = False
+        self.claude_prompt_uuid = None
         self.ready = False
         self.control_errors = {}
         self.claude_lock = threading.Lock()
@@ -53,8 +74,11 @@ class Native:
         self.claude_followup = None
         self.claude_assignment_done = False
         self.claude_window_rejected = False
+        self.claude_credits_rejected = False
         self.pending_quota_error = None
         self.endpoint = task.get("native_endpoint")
+        self.opencode_progress = None
+        self.opencode_lock = threading.Lock()
         self.stream = None
         self.work = None
         self.finished = threading.Event()
@@ -70,6 +94,7 @@ class Native:
     def session(self, session_id):
         if session_id != self.output.session_id:
             self.claude_window_rejected = False
+            self.claude_credits_rejected = False
             self.pending_quota_error = None
             self.output.session_id = session_id
             self.session_changed(session_id)
@@ -98,7 +123,7 @@ class Native:
             self.sequence += 1
             request_id = self.sequence
             self.callbacks[request_id] = callback
-            if method == "session/prompt" and self.task["provider"] == "antigravity":
+            if method == "session/prompt" and self.adapter:
                 # Register before send: the reader can see a reply before request() returns.
                 self.adapter.active_prompt = (request_id, params["sessionId"])
             if on_error:
@@ -147,12 +172,14 @@ class Native:
                 raise SwarmError("native_session_busy", "This conversation is open in another Codex process (the Codex app, an "
                                  "editor extension, or a Codex still running from an earlier turn). Close it there, then send "
                                  "the message again. Codex: " + json.dumps(error, ensure_ascii=False))
-            code = "native_auth_required" if error.get("code") == -32000 and ("auth" in error.get("message", "").lower() or (error.get("data") or {}).get("category") == "auth") else "native_rpc_error"
-            if self.task["provider"] == "antigravity":
-                if code == "native_auth_required":
-                    raise SwarmError(code, ANTIGRAVITY_LOGIN)
-                if self.adapter.quota_stop(event):
-                    return
+            data = error.get("data")
+            code = ("native_auth_required" if error.get("code") == -32000 and (
+                "auth" in str(error.get("message", "")).lower()
+                or isinstance(data, dict) and data.get("category") == "auth") else "native_rpc_error")
+            if code == "native_auth_required" and self.task["provider"] == "antigravity":
+                raise SwarmError(code, ANTIGRAVITY_LOGIN)
+            if self.adapter and self.task["provider"] != "muse" and self.adapter.quota_stop(event):
+                return
             raise SwarmError(code, json.dumps(error, ensure_ascii=False))
         callback(event.get("result", {}))
 
@@ -204,9 +231,19 @@ class Native:
 
     def reset_output(self):
         self.claude_window_rejected = False
+        self.claude_credits_rejected = False
         self.pending_quota_error = None
         for key, value in vars(Output(session_id=self.output.session_id)).items():
             setattr(self.output, key, value)
+
+    def quota_eligible(self):
+        # An unfinished approval or cancellation must remain with the owning
+        # session, even if a peer reports a quota-shaped error at the same time.
+        return (self.ready and not self.task.get("message_only") and not self.turn_interrupting
+                and not self.output.cancelled and not self.turn_done.is_set()
+                and not (self.broker.directory / "cancel.json").exists()
+                and not any((path / "request.json").exists() and not (path / "resolution.json").exists()
+                            for path in self.broker.native_requests.copy().values()))
 
     def continue_turn(self, text, attachments=None):
         """Start a turn; its images go to the agent natively where it accepts them (the text names every attachment)."""
@@ -219,6 +256,7 @@ class Native:
         self.claude_assignment_done = False
         self.turn_done.clear()
         self.turn_id = None
+        self.turn_interrupting = False
         self.ready = True
         with self.claude_lock:
             self.claude_inserted = False
@@ -233,10 +271,12 @@ class Native:
             mention, self.mention = getattr(self, "mention", None), None
             # Codex reads a local image itself (as its -i option does) and keeps it in the session.
             local_images = [{"type": "localImage", "path": item["path"]} for item in images]
-            self.request("turn/start", {"threadId": self.output.session_id, "input": [{"type": "text", "text": text}, *local_images, *([mention] if mention else [])], **{key: options[key] for key in ("model", "effort") if key in options}}, lambda value: setattr(self, "turn_id", value.get("turn", {}).get("id")))
+            self.request("turn/start", {"threadId": self.output.session_id, "input": [{"type": "text", "text": text}, *local_images, *([mention] if mention else [])], **{key: options[key] for key in ("model", "effort") if key in options}},
+                         lambda value: self.codex_turn_started(value.get("turn", {}).get("id")))
         elif self.task["provider"] == "claude-code":
             content = [{"type": "text", "text": text}, *({"type": "image", "source": {"type": "base64", "media_type": item["mime"], "data": data(item)}} for item in images)] if images else text
-            self.send({"type": "user", "session_id": self.output.session_id or "", "message": {"role": "user", "content": content}, "parent_tool_use_id": None})
+            self.claude_prompt_uuid = str(uuid.uuid4())
+            self.send({"type": "user", "uuid": self.claude_prompt_uuid, "session_id": self.output.session_id or "", "message": {"role": "user", "content": content}, "parent_tool_use_id": None})
         else:
             self.work = threading.Thread(target=self.opencode_prompt, args=(text, images), daemon=True)
             self.work.start()
@@ -271,6 +311,7 @@ class Native:
         return False
 
     def interrupt(self, rejected):
+        self.turn_interrupting = True
         name = self.task["provider"]
         if name == "codex" and self.turn_id:
             self.request("turn/interrupt", {"threadId": self.output.session_id, "turnId": self.turn_id}, lambda _: None, rejected)
@@ -345,7 +386,7 @@ class Native:
             return
         if not isinstance(event, dict):
             return
-        if self.checkpoint is not None and not self.adapter:
+        if self.checkpoint is not None and not self.adapter and self.ready and not self.turn_done.is_set():
             self.checkpoint.observe(event, self.output.session_id, self.turn_id)
         if event.get("method") or event.get("type") == "control_request":
             try:
@@ -357,7 +398,7 @@ class Native:
 
     def eof(self):
         # A final event takes precedence over preliminary errors, even on failure.
-        if self.output.terminal or self.output.cancelled or not self.pending_quota_error:
+        if self.output.terminal or not self.pending_quota_error or not self.quota_eligible():
             return
         if self.task["provider"] == "codex" or (self.claude_window_rejected and not self.claude_assignment_done):
             self.output.error_code = "quota_exhausted"
@@ -383,9 +424,8 @@ class Native:
         current_thread = self.output.session_id and params.get("threadId") == self.output.session_id
         if not method and event.get("id") in self.callbacks:
             self.rpc_response(event)
-        elif method == "turn/started" and current_thread:
-            self.turn_id = params.get("turn", {}).get("id")
-            self.pending_quota_error = None
+        elif method == "turn/started" and current_thread and self.turn_id is None:
+            self.codex_turn_started(params.get("turn", {}).get("id"))
         elif method in {"item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval"}:
             if params.get("threadId") != self.output.session_id:
                 self.unknown(event)
@@ -439,18 +479,24 @@ class Native:
             # can carry a different turn ID from the original acknowledgement.
             if method == "error":
                 if self.turn_id and turn_id == self.turn_id:
-                    self.pending_quota_error = str(error) if quota and params.get("willRetry") is False else None
+                    self.pending_quota_error = str(error) if quota and params.get("willRetry") is False and self.quota_eligible() else None
                 return
             if quota and turn.get("status") == "failed" and self.turn_id and turn_id:
                 if turn_id != self.turn_id:
                     return
-                self.output.error_code = "quota_exhausted"
+                if self.quota_eligible():
+                    self.output.error_code = "quota_exhausted"
             self.output.terminal = True
             self.output.cancelled = turn.get("status") == "interrupted"
             self.output.error = None if turn.get("status") == "completed" else str(error or turn.get("status"))
             self.finish_turn()
         elif method and "id" in event:
             self.unknown(event)
+
+    def codex_turn_started(self, turn):
+        if self.ready and not self.turn_done.is_set() and isinstance(turn, str) and turn and turn != self.turn_id:
+            self.turn_id = turn
+            self.pending_quota_error = None
 
     def claude(self, event):
         if event.get("type") == "control_response" and event.get("response", {}).get("request_id") == "autoswarm_initialize":
@@ -501,16 +547,25 @@ class Native:
         else:
             if event.get("parent_tool_use_id") is not None:
                 return
-            if (event.get("type") in ("assistant", "rate_limit_event", "result") and self.output.session_id
+            scoped = event.get("type") in ("assistant", "rate_limit_event", "result") or event.get("subtype") == "api_retry"
+            if (scoped and self.output.session_id
                     and event.get("session_id", self.output.session_id) != self.output.session_id):
                 return
             self.session(event.get("session_id") or self.output.session_id)
-            if event.get("type") == "rate_limit_event":
+            if event.get("type") == "rate_limit_event" and self.quota_eligible():
                 info = event.get("rate_limit_info")
+                rejected = isinstance(info, dict) and info.get("status") == "rejected"
+                self.claude_credits_rejected = rejected and info.get("errorCode") == "credits_required"
                 self.claude_window_rejected = (
-                    isinstance(info, dict) and info.get("status") == "rejected"
-                    and info.get("rateLimitType") in ("five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "overage")
+                    self.claude_credits_rejected or rejected and info.get("rateLimitType") in (
+                        "five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "overage")
                 )
+                if not self.claude_window_rejected:
+                    self.pending_quota_error = None
+            elif event.get("type") == "system" and event.get("subtype") == "api_retry":
+                self.claude_window_rejected = False
+                self.claude_credits_rejected = False
+                self.pending_quota_error = None
             elif event.get("type") == "result" and not self.output.terminal:
                 self.output.terminal = True
                 reason = event.get("terminal_reason")
@@ -521,13 +576,15 @@ class Native:
                 if event.get("is_error"):
                     error = event.get("errors") or self.output.content
                     # Claude reports API failures under "success". A 429 alone can be transient.
-                    if (self.claude_window_rejected and self.pending_quota_error and not self.claude_assignment_done
+                    if (self.claude_window_rejected and not self.claude_assignment_done
+                            and self.quota_eligible() and self.claude_prompt_matches(event)
+                            and (self.pending_quota_error or self.claude_credits_rejected and reason == "blocking_limit")
                             and event.get("is_error") is True and event.get("subtype") == "success"
                             and event.get("api_error_status") in (None, 429) and reason in (None, "api_error", "blocking_limit")
                             and not self.output.permission_denials):
                         self.output.error_code = "quota_exhausted"
                         self.output.content = last_message
-                        error = error or self.pending_quota_error
+                        error = error or self.pending_quota_error or "Claude Code reported exhausted subscription credits"
                     error = error or event.get("subtype")
                     self.output.error = error if isinstance(error, str) else json.dumps(error, ensure_ascii=False)
                 with self.claude_lock:
@@ -553,11 +610,18 @@ class Native:
                 blocks = event.get("message", {}).get("content", [])
                 text = "".join(block.get("text", "") for block in blocks if isinstance(block, dict) and block.get("type") == "text")
                 if event.get("error") == "rate_limit":
-                    self.pending_quota_error = text or "Claude Code usage limit reached"
+                    if self.quota_eligible() and self.claude_prompt_matches(event) and not event.get("aborted"):
+                        self.pending_quota_error = text or "Claude Code usage limit reached"
                     return
                 self.pending_quota_error = None
                 if text:
                     self.output.content = text
+
+    def claude_prompt_matches(self, event):
+        identifiers = event.get("user_message_uuids")
+        if isinstance(identifiers, list) and identifiers:
+            return self.claude_prompt_uuid in identifiers
+        return event.get("user_message_uuid") in (None, self.claude_prompt_uuid)
 
     def http(self, method, path, body=None, *, timeout=None, stream=False):
         from .hosts import _http, open_http
@@ -614,7 +678,10 @@ class Native:
         props = event.get("properties", {})
         if props.get("sessionID") != self.output.session_id:
             return
-        if event.get("type") == "permission.asked":
+        kind = event.get("type")
+        if kind in ("message.updated", "message.part.updated"):
+            self.opencode_observe(kind, props)
+        elif kind == "permission.asked":
             def reply(value):
                 self.http("POST", "/permission/" + urllib.parse.quote(props["id"], safe="") + "/reply", {"reply": ("always" if value["scope"] == "session" else "once") if value["decision"] == "allow" else "reject", "message": value["message"]})
             self.broker.request(props["id"], self.output.session_id, props, reply, scopes=["once", "session"])
@@ -631,6 +698,41 @@ class Native:
             self.broker.withdraw(props.get("requestID"), "resolved_by_native")
         elif event.get("type", "").endswith((".asked", ".requested")):
             self.broker.unsupported(props.get("id"), event)
+
+    def opencode_observe(self, kind, props):
+        with self.opencode_lock:
+            if self.opencode_progress is None:
+                return
+            parents, steps = self.opencode_progress
+            if kind == "message.updated":
+                info = props.get("info", {})
+                if info.get("sessionID") == self.output.session_id and info.get("role") == "assistant" and isinstance(info.get("id"), str):
+                    parents[info["id"]] = info.get("parentID")
+                    if len(parents) > 64:
+                        parents.pop(next(iter(parents)))
+            else:
+                part = props.get("part", {})
+                if part.get("sessionID") == self.output.session_id and isinstance(part.get("messageID"), str):
+                    step = opencode_step(part)
+                    if step:
+                        steps.append((part["messageID"], step))
+
+    def opencode_checkpoint(self, info, parts):
+        if self.checkpoint is None:
+            return
+        # The POST yields the exact assistant message for this request. Keep
+        # preceding tool rounds only when their assistant shares its user parent.
+        with self.opencode_lock:
+            parents, steps = self.opencode_progress
+            parent = info.get("parentID")
+            for message, step in steps:
+                if message == info.get("id") or parent and parents.get(message) == parent:
+                    self.checkpoint._step(*step)
+        for part in parts:
+            if part.get("sessionID", self.output.session_id) == self.output.session_id:
+                step = opencode_step(part)
+                if step:
+                    self.checkpoint._step(*step)
 
     def opencode(self):
         try:
@@ -695,18 +797,29 @@ class Native:
                     body[key] = {"providerID": provider, "modelID": model}
                 elif key in {"agent", "variant"}:
                     body[key] = value
+            if self.checkpoint is not None:
+                with self.opencode_lock:
+                    self.opencode_progress = ({}, deque(maxlen=96))
             response = self.http("POST", "/session/" + urllib.parse.quote(session, safe="") + "/message", body)
             info = response.get("info", {})
             if info.get("sessionID") not in {None, session} or info.get("role") != "assistant":
                 raise SwarmError("native_response_mismatch", "OpenCode did not return this session's assistant message")
-            self.output.content = "\n".join(part.get("text", "") for part in response.get("parts", []) if part.get("type") == "text")
+            parts = response.get("parts", [])
+            self.output.content = "\n".join(part.get("text", "") for part in parts if part.get("type") == "text")
             self.output.finish_reason = info.get("finish")
-            self.output.terminal = info.get("finish") == "stop"
-            self.output.error = str(info["error"]) if info.get("error") else None
+            error = info.get("error")
+            quota = info.get("sessionID") == session and bool(session) and self.quota_eligible() and opencode_http_quota(error)
+            self.output.terminal = quota or info.get("finish") == "stop"
+            self.output.error = str(error) if error else None
+            if quota:
+                self.opencode_checkpoint(info, parts)
+                self.output.error_code = "quota_exhausted"
         except Exception as error:
             self.output.error = str(error)
             self.output.error_code = getattr(error, "code", "native_connection_failed" if isinstance(error, OSError) else "native_protocol_error")
         finally:
+            with self.opencode_lock:
+                self.opencode_progress = None
             self.finish_turn()
 
     def close(self):

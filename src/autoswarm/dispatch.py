@@ -8,10 +8,22 @@ import time
 from pathlib import Path
 
 from . import dispatch_inputs, platform
+from .providers import DISPATCH_TOOLS as TOOLS, EXTRA_TOOLS, POOL_TO_TOOL, PROVIDER_TO_TOOL
 from .records import Records, SwarmError, write_json
 
 
-TOOLS = {"codex": "codex", "agy": "antigravity", "claude": "claude-code"}
+WINDOWS = {"five_hour": "stop_5h", "weekly": "stop_weekly", "monthly": "stop_monthly"}
+
+
+def limit_fields(pool):
+    return tuple(WINDOWS.values()) if pool in EXTRA_TOOLS else ("stop_5h", "stop_weekly")
+
+
+def stop_lines(settings, pool):
+    limits = settings.get("limits", {}).get(pool, {})
+    return {key: limits.get(key, 1) for key in limit_fields(pool)}
+
+
 ROLE_DIR = Path(__file__).parent / "assets" / "references" / "roles"
 ROLE_ALIASES = {
     "lead": ("主智能体",),
@@ -125,9 +137,11 @@ def _validate(settings):
         _check(isinstance(tool, dict) and type(tool.get("enabled")) is bool and
                tool.get("billing") in ("plan", "metered") and isinstance(tool.get("models_off", []), list)
                and all(_text(model) for model in tool.get("models_off", [])), f"Invalid tool: {name}")
+        if "quota_group" in tool:
+            _check(name != "agy" and _text(tool["quota_group"]), "Use a shared quota group only on single-pool tools")
     for pool, limit in limits.items():
         _check(isinstance(limit, dict) and all(type(n) in (int, float) and 0 <= n <= 100
-               for n in (limit.get("stop_5h", 1), limit.get("stop_weekly", 1))), f"Invalid limits: {pool}")
+               for n in (limit.get(key, 1) for key in limit_fields(pool))), f"Invalid limits: {pool}")
     seen = set()
     for role in roles:
         _check(isinstance(role, dict) and _text(role.get("id")) and role["id"] not in seen,
@@ -156,7 +170,7 @@ def _validate(settings):
             _check(all(_text(item[key]) for key in ("model", "family", "effort") if key in item),
                    "Invalid model, family or effort")
             if item["tool"] != "lead":
-                _check(item["tool"] in tools and (item.get("model") or item.get("family")),
+                _check((item["tool"] in tools or item["tool"] in EXTRA_TOOLS) and (item.get("model") or item.get("family")),
                        f"Missing tool settings or model in {role['id']}")
     return settings
 
@@ -164,7 +178,7 @@ def _validate(settings):
 def import_settings(records: Records, filename):
     # Import once. No dependency on another installation or its runtime state.
     source = _validate(json.loads(Path(filename).expanduser().read_text(encoding="utf-8-sig")))
-    tools = {key: {k: value[k] for k in ("enabled", "billing", "models_off") if k in value}
+    tools = {key: {k: value[k] for k in ("enabled", "billing", "models_off", "quota_group") if k in value}
              for key, value in source["tools"].items() if key in TOOLS or key == "gemini"}
     settings = _validate({"roles": source["roles"], "tools": tools, "limits": source.get("limits", {}),
                           "ask_first": source.get("ask_first", "")})
@@ -184,7 +198,7 @@ def import_settings(records: Records, filename):
 
 
 def _model(item, names):
-    if item["tool"] == "claude":
+    if item["tool"] == "claude" or (item["tool"] in EXTRA_TOOLS and "model" in item and not names):
         return item.get("model") or item["family"]
     # Match on normalized text, then pass the provider's original ID to its CLI.
     if "model" in item:
@@ -212,16 +226,25 @@ def _pool(tool, model):
     return tool
 
 
-def _quota(settings, key, snapshot, now):
+def related_pools(settings, excluded):
+    """Explicitly linked accounts share exclusions, never readings or approval."""
+    groups = {pool: settings["tools"].get(tool, {}).get("quota_group") for pool, tool in POOL_TO_TOOL.items()}
+    spent = {groups[key] for key in excluded if groups.get(key)}
+    return set(excluded) | {key for key, group in groups.items() if group in spent}
+
+
+def _quota(settings, key, snapshot, now, model=None):
     limits = settings.get("limits", {}).get(key, {})
     pool = snapshot.get("pools", {}).get(key, {})
-    five, week = pool.get("five_hour"), pool.get("weekly")
-    if ((five and five["left"] < limits.get("stop_5h", 1)) or
-            (week and week["left"] < limits.get("stop_weekly", 1))):
+    week = pool.get("weekly")
+    if any(pool.get(window) and (pool[window]["left"] == 0 or pool[window]["left"] < limits.get(field, 1))
+           for window, field in WINDOWS.items()):
         return "below_limit", 0
-    if pool.get("stale"):
+    if dispatch_inputs.stale(pool, now):
         return "stale", 0
-    if not (five or week):
+    if model is not None and not dispatch_inputs.covers(pool, model):
+        return "unknown_quota", 0
+    if not any(pool.get(k) for k in WINDOWS):
         return "unknown_quota", 0
     spare = math.floor(week["left"] - (week["reset"] - now) * 100 / (7 * 86400)) if week and week.get("reset") else 0
     return "", spare
@@ -232,15 +255,21 @@ def _candidate(settings, item, priority, inputs, now):
     row = dict(tool=tool, priority=priority, effort=item.get("effort"), reason="", selected=False)
     if tool == "lead":
         return row
-    option = settings["tools"][tool]
+    option = settings["tools"].get(tool)
     row.update(provider=TOOLS.get(tool), model=item.get("model") or item.get("family"))
     if tool not in TOOLS:
         return dict(row, reason="unsupported_tool")
+    if not option:
+        return dict(row, reason="unconfigured")
     if not option["enabled"]:
         return dict(row, reason="disabled")
     if option["billing"] != "plan":
         return dict(row, reason="metered")
     snapshot = inputs.get(tool, {})
+    if snapshot.get("unavailable"):
+        return dict(row, reason="unavailable")
+    if tool == "jiuwen" and item.get("effort"):
+        return dict(row, reason="unsupported_effort")
     model = _model(item, snapshot.get("models", []))
     if not model:
         return dict(row, reason="unavailable" if snapshot.get("error") else "model_unavailable")
@@ -249,17 +278,18 @@ def _candidate(settings, item, priority, inputs, now):
         row["effort"] = None  # The native ID already includes the effort.
     if _disabled(option, model):
         return dict(row, reason="model_disabled")
-    row["reason"], row["weekly_spare"] = _quota(settings, row["pool"], snapshot, now)
+    row["reason"], row["weekly_spare"] = _quota(settings, row["pool"], snapshot, now, model)
     return row
 
 
-def _empty_pool(snapshot, key):
+def _empty_pool(snapshot, key, now):
     pool = snapshot.get("pools", {}).get(key, {})
-    return not pool.get("stale") and any(
-        pool.get(window) and pool[window]["left"] == 0 for window in ("five_hour", "weekly"))
+    return not dispatch_inputs.stale(pool, now) and any(
+        pool.get(window) and pool[window]["left"] == 0 for window in WINDOWS)
 
 
 def _choose(settings, role, inputs, now, excluded=None, *, excluded_pools=()):
+    excluded_pools = related_pools(settings, excluded_pools)
     rows = [_candidate(settings, item, item.get("priority", 1 if role.get("pick") == "spare" else index),
                        inputs, now) for index, item in enumerate(role["models"], 1)]
     rows.sort(key=lambda row: row["priority"])
@@ -268,9 +298,6 @@ def _choose(settings, role, inputs, now, excluded=None, *, excluded_pools=()):
             row["reason"] = excluded[row["tool"]]
         elif row.get("pool") in excluded_pools:
             row["reason"] = "source_pool"
-        elif excluded_pools and row.get("pool") and not row["reason"] and _empty_pool(
-                inputs.get(row["tool"], {}), row["pool"]):
-            row["reason"] = "below_limit"
     available = [row for row in rows if not row["reason"]]
     # Keep host slots fixed. Only compare external candidates of equal priority.
     external = iter(sorted((row for row in available if row["tool"] != "lead"),
@@ -285,7 +312,7 @@ def _choose(settings, role, inputs, now, excluded=None, *, excluded_pools=()):
         # Missing readings, paid accounts and other blockers keep the configured fallback.
         if excluded_pools and role["id"] != "lead" and all(
             row["reason"] == "source_pool" or (row["reason"] == "below_limit" and
-                _empty_pool(inputs.get(row["tool"], {}), row.get("pool"))) for row in rows
+                _empty_pool(inputs.get(row["tool"], {}), row.get("pool"), now)) for row in rows
         ):
             decision = "lead"
     return {**_role_info(role),
@@ -337,7 +364,7 @@ def preview(config, role_id=None, *, excluded=None, excluded_pools=(), exact_id=
     ready = [key for key, value in settings["tools"].items()
              if key in tools and key in TOOLS and not (excluded and key in excluded)
              and value["enabled"] and value["billing"] == "plan"]
-    inputs = dispatch_inputs.read(config, ready) if ready else {}
+    inputs = dispatch_inputs.for_role(config, ready, role) if ready else {}
     return _choose(settings, role, inputs, time.time(), excluded, excluded_pools=excluded_pools)
 
 
@@ -346,14 +373,14 @@ def check_named(config, task, *, allow_metered=False, allow_unknown=False):
     if "dispatch" not in config:
         return
     settings = _validate(config["dispatch"])
-    tool = next((k for k, v in TOOLS.items() if v == task["provider"]), None)
+    tool = PROVIDER_TO_TOOL.get(task["provider"])
     option = settings["tools"].get(tool)
     if not option:
         return
     model = task["native_options"].get("model")
     if not option["enabled"]:
         raise SwarmError("disabled", "This tool is disabled in dispatch settings")
-    if not model and (tool == "agy" or option.get("models_off") or allow_metered or allow_unknown):
+    if not model and (tool in EXTRA_TOOLS or tool == "agy" or option.get("models_off") or allow_metered or allow_unknown):
         raise SwarmError("model_required", "Name the model to check its dispatch settings")
     effort = task["native_options"].get("effort")
     if model and (_disabled(option, model) or (tool == "agy" and effort and _disabled(option, f"{model}-{effort}"))):
@@ -362,7 +389,9 @@ def check_named(config, task, *, allow_metered=False, allow_unknown=False):
         if not allow_metered:
             raise SwarmError("metered", "Get explicit user approval before using --allow-metered with --agent and --model")
         return
-    snapshot = dispatch_inputs.read(config, [tool]).get(tool, {})
-    reason, _ = _quota(settings, _pool(tool, model), snapshot, time.time())
+    snapshot = dispatch_inputs.for_role(config, [tool], {"models": []}).get(tool, {})
+    reason, _ = _quota(settings, _pool(tool, model), snapshot, time.time(), model)
+    if not reason and tool in EXTRA_TOOLS and task.get("provider_args"):
+        reason = "unknown_quota"  # Per-call native flags can change the account after the probe.
     if reason == "below_limit" or (reason and not allow_unknown):
         raise SwarmError(reason, "Dispatch stopped by quota policy: " + reason)

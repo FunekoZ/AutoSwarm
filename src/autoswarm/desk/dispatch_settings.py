@@ -9,13 +9,12 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from .. import dispatch, platform
+from ..providers import EXTRA_TOOLS, TOOL_POOLS
 from ..records import Records, SwarmError, write_json
 
 ROLE_FIELDS = ("id", "name", "what", "pick", "fallback", "enabled", "transfer_mode")
 MODEL_FIELDS = ("tool", "model", "family", "effort", "priority")
 TOOL_FIELDS = ("name", "enabled", "billing", "models_off")
-LIMIT_FIELDS = ("stop_5h", "stop_weekly")
-TOOL_POOLS = {"codex": ("codex",), "agy": ("3p", "gemini"), "claude": ("claude",)}
 DEFAULTS_PATH = Path(__file__).resolve().parents[1] / "assets" / "dispatch-defaults.json"
 CUSTOM_ID = re.compile(r"custom_[0-9a-f]{32}")
 
@@ -50,10 +49,14 @@ def _snapshot(records, saved):
                   models=[_fields(model, MODEL_FIELDS) for model in role["models"]])
              for role in saved["roles"]]
     tools = {key: _fields(tool, TOOL_FIELDS) for key, tool in saved["tools"].items()}
+    # Presentation only. Saving a role or a stop line must not enroll the CLI
+    # in check_named and thereby disable an existing unmanaged manual command.
+    for key in EXTRA_TOOLS:
+        tools.setdefault(key, {"enabled": False, "billing": "metered", "managed": False})
     stored_limits = saved.get("limits", {})
-    limits = {pool: {key: stored_limits.get(pool, {}).get(key, 1) for key in LIMIT_FIELDS}
+    limits = {pool: dispatch.stop_lines(saved, pool)
               for tool, pools in TOOL_POOLS.items() for pool in pools if tool in tools or pool in stored_limits}
-    defaults = _defaults(tools)
+    defaults = _defaults(saved["tools"])
     guides = {role["id"]: dispatch.upgrade_role(role).get("guide", defaults["guides"].get(role["id"], ""))
               for role in saved["roles"]}
     revision_seed = json.dumps([os.path.normcase(str(records.home)), saved, guides, defaults],
@@ -144,8 +147,8 @@ def _edit_limits(saved, submitted, visible):
     dispatch._check(isinstance(submitted, dict) and submitted.keys() <= visible.keys(),
                     "Invalid dispatch quota pool")
     for pool, values in submitted.items():
-        dispatch._check(isinstance(values, dict) and values.keys() <= set(LIMIT_FIELDS),
-                        "Only the 5-hour and weekly stop lines can be edited")
+        dispatch._check(isinstance(values, dict) and values.keys() <= visible[pool].keys(),
+                        "Only the displayed stop lines can be edited")
         # A boolean must still reach validation when it compares equal to 0 or 1.
         changed = {key: value for key, value in values.items() if value != visible[pool][key] or type(value) is bool}
         if changed:

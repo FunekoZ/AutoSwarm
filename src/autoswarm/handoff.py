@@ -6,7 +6,7 @@ from pathlib import Path
 
 from . import approvals, engine, messages, permissions, platform
 from .hosts import detect_parent
-from .providers import canonical
+from .providers import ALIASES, PROVIDER_TO_TOOL, TOOL_POOLS, canonical
 from .records import SwarmError, read_json
 
 
@@ -178,10 +178,33 @@ def _access(task, target):
     options = task.get("native_options", {})
     mode = task.get("permission")
     restricted = mode in ("read-only", "plan") or options.get("sandbox") == "read-only"
-    transport = {"-p", "--input-format", "--output-format", "--verbose", "--include-partial-messages",
-                 "--permission-prompt-tool", "--model", "--effort"}
+    transport = {"--model", "--effort"}
+    if task.get("provider") == "claude-code":
+        transport.update({"-p", "--input-format", "--output-format", "--verbose", "--include-partial-messages",
+                          "--permission-prompt-tool"})
     unsupported = SwarmError("unsupported_permission", "Review the native restrictions and use run with equivalent permissions")
+    provider = task.get("provider")
     for i, arg in enumerate(argv):
+        # Recognize only switches injected by providers.invocation, not arbitrary
+        # native profiles, hosts or flags supplied by provider configurations.
+        if provider in ("cursor", "copilot", "codebuddy") and arg == "--acp":
+            continue
+        if provider == "dsh" and arg == "--profile" and argv[i + 1:i + 2] == ["acp"]:
+            continue
+        if provider == "grok" and arg == "--no-leader":
+            continue
+        if provider in ("copilot", "grok") and arg == "--reasoning-effort":
+            continue
+        if provider in ("nanobot", "jiuwen") and arg == "-u" and i + 1 < len(argv) and (
+                Path(argv[i + 1]).name == provider + "_bridge.py"):
+            continue
+        if provider == "jiuwen" and arg.startswith("--process=") and not arg[len("--process="):].startswith("-"):
+            continue
+        if provider == "opencode" and task.get("native_endpoint"):
+            if arg == "--hostname" and argv[i + 1:i + 2] == ["127.0.0.1"]:
+                continue
+            if arg == "--port" and i + 1 < len(argv) and task["native_endpoint"] == "http://127.0.0.1:" + argv[i+1]:
+                continue
         if (task.get("provider") == "claude-code" and task.get("native_session_id")
                 and arg == "--resume=" + task["native_session_id"]):
             continue  # A resumed lead starts its replacement in a fresh session.
@@ -216,7 +239,7 @@ def _spent_pools(chain):
     from . import dispatch
     spent = set()
     for task, _ in chain:
-        tool = next((name for name, provider in dispatch.TOOLS.items() if provider == task["provider"]), None)
+        tool = PROVIDER_TO_TOOL.get(task["provider"])
         model = task.get("native_options", {}).get("model") or task.get("model")
         if not tool or (tool == "agy" and not model):
             raise SwarmError("unknown_pool", "Cannot identify a stopped worker's quota pool")
@@ -228,16 +251,20 @@ def _replacement(config, task, spent):
     """Rank the same role without returning to any pool exhausted by this assignment."""
     from . import dispatch
     excluded = {}
+    spent = dispatch.related_pools(config["dispatch"], spent)
     for tool, provider in dispatch.TOOLS.items():
-        if tool in spent or (tool == "agy" and {"gemini", "3p"} <= spent):
+        if set(TOOL_POOLS[tool]) <= spent:
             excluded[tool] = "source_pool"
             continue
         try:
             _access(task, provider)
         except SwarmError as error:
             excluded[tool] = error.code
-    host = (task.get("parent") or {}).get("host")
-    if host in ("codex", "claude", "claude-code") and host.removesuffix("-code") in spent:
+    parent = task.get("parent") or {}
+    host = parent.get("host")
+    tool = PROVIDER_TO_TOOL.get(ALIASES.get(host, host))
+    if tool and (set(TOOL_POOLS[tool]) <= spent or
+                 (parent.get("model") and dispatch._pool(tool, parent["model"]) in spent)):
         excluded["lead"] = "source_pool"
     choice = dispatch.preview(config, task["role"], excluded=excluded, excluded_pools=spent, exact_id=True)
     if choice["decision"] == "lead":

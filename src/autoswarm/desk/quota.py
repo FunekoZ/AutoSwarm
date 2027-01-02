@@ -9,11 +9,13 @@ from datetime import datetime, timedelta
 from itertools import islice, repeat, zip_longest
 from pathlib import Path
 
-from .. import dispatch, dispatch_inputs
+from .. import dispatch, dispatch_inputs, providers, quota_sources
+from . import provider_usage
 
 
-POOLS = (("codex", "codex"), ("gemini", "agy"), ("3p", "agy"), ("claude", "claude"))
-QUOTA_SOURCES = {"codex": "codex_app_server", "agy": "antigravity_cli", "claude": "claude_status_line"}
+POOLS = tuple(providers.POOL_TO_TOOL.items())
+QUOTA_SOURCES = {"codex": "codex_app_server", "agy": "antigravity_cli", "claude": "claude_status_line",
+                 **{tool: quota_sources.SOURCES.get(tool, "unsupported") for tool in providers.EXTRA_TOOLS}}
 USAGE_SOURCES = {"codex": "codex_rollouts", "agy": "antigravity_transcripts", "claude": "claude_project_logs"}
 MARKERS = {"codex": b'"token_count"', "agy": b'"PLANNER_RESPONSE"', "claude": b'"usage"'}
 MAX_ENTRIES = 20_000  # Per platform, including directory entries examined.
@@ -25,7 +27,9 @@ MAX_BYTES = 32 * 1024 * 1024
 def _window(value, duration_hours, now, stale):
     if value is None:
         return None
-    reset = value["reset"]
+    reset = value.get("reset")
+    if duration_hours is None:  # Billing months vary in length.
+        return {**value, "percent_per_hour": None}
     elapsed = duration_hours - (reset - now) / 3600 if reset is not None and reset > now else 0
     # A very short observed interval makes the estimate sensitive to rounding.
     pace = (100 - value["left"]) / elapsed if not stale and elapsed >= 5 / 60 else None
@@ -46,11 +50,12 @@ def _pool_record(settings, pool_id, tool, inputs, now):
         status = "metered"
     else:
         status = dispatch._quota(settings, pool_id, sample, now)[0] or "available"
-    limits = settings.get("limits", {}).get(pool_id, {})
-    stale = pool.get("stale", False)
+    limits = dispatch.stop_lines(settings, pool_id)
+    stale = dispatch_inputs.stale(pool, now)
     return {"id": pool_id, "tool": tool, "billing": billing, "enabled": enabled, "status": status,
-            "source": QUOTA_SOURCES[tool], "stale": stale, "error": sample.get("error", ""),
-            "limits": {key: limits.get(key, 1) for key in ("stop_5h", "stop_weekly")},
+            "source": sample.get("source", QUOTA_SOURCES[tool]), "stale": stale, "error": sample.get("error", ""),
+            "limits": limits, "observed_at": pool.get("observed_at"),
+            "monthly": _window(pool.get("monthly"), None, now, stale),
             "five_hour": _window(pool.get("five_hour"), 5, now, stale),
             "weekly": _window(pool.get("weekly"), 7 * 24, now, stale)}
 
@@ -247,4 +252,5 @@ def overview(records):
     days = [today - timedelta(days=age) for age in range(6, -1, -1)]
     home = Path.home()
     return {"checked_at": now, "pools": [_pool_record(settings, pool, tool, inputs, now) for pool, tool in POOLS],
-            "usage": [_read_usage(tool, home, days, now) for tool in USAGE_SOURCES]}
+            "usage": [_read_usage(tool, home, days, now) for tool in USAGE_SOURCES] +
+                     [provider_usage.read(tool, home, days, now, autoswarm_home=records.home, config=config) for tool in providers.EXTRA_TOOLS]}

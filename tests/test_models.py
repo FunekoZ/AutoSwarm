@@ -185,7 +185,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertIn("Run `agy`", str(raised.exception))
 
     def test_agents_without_a_catalog_get_free_text(self):
-        self.assertEqual(models.catalog({}, "muse")["source"], "none")
+        self.assertEqual(models.catalog({"providers": {"muse": {"command": ["autoswarm-missing-test-cli"]}}}, "muse")["source"], "none")
 
 if __name__ == "__main__":
     unittest.main()

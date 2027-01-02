@@ -1,4 +1,4 @@
-"""Restricted evidence from Antigravity's active ACP prompt."""
+"""Antigravity errors and checkpoint facts shared by ACP transports."""
 
 
 def quota_error(event, session):

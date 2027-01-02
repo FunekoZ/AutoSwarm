@@ -13,7 +13,8 @@ the models configured for it.
 - ACP agents (Copilot, CodeBuddy, Hermes, Kimi, DSH, Grok, Nanobot, OpenCode 2):
   what a new session advertises, with per-model effort levels where the agent
   gives them. The empty session is deleted (or closed) when the agent allows it.
-Muse and OpenCode 1 have no catalog; Desk then offers free text, passed through as is.
+- Muse: MSP model/list without opening a session. Older builds may lack it.
+- OpenCode 1: the CLI's provider/model lines, without guessed effort levels.
 """
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ from .records import SwarmError
 TIMEOUT = 40
 ACP_TIMEOUT = 90  # CodeBuddy and Hermes take tens of seconds to open a session.
 # Independent probes must not inherit the launching Codex app's Core mode.
-IDENTITY = ("AUTOSWARM_CALL_ID", "AUTOSWARM_PARENT", "CODEX_THREAD_ID", "CLAUDECODE", "CLAUDE_SESSION_ID", "CODEX_WINDOWS_REGISTERED_CORE")
+IDENTITY = ("AUTOSWARM_OPENCODE_GO_KEY", "AUTOSWARM_CALL_ID", "AUTOSWARM_PARENT", "CODEX_THREAD_ID", "CLAUDECODE", "CLAUDE_SESSION_ID", "CODEX_WINDOWS_REGISTERED_CORE")
 
 
 def _run(argv):
@@ -398,7 +399,58 @@ def _acp(provider, config):
     return acp_catalog(provider, result)
 
 
-READERS = {"codex": _codex, "cursor": _cursor, "claude-code": _claude}
+def muse_query(command, method, *, timeout=TIMEOUT):
+    # MSP discovery and usage are queries and need neither a commandId nor a session.
+    with _Lines([*command, "serve"], timeout=timeout) as lines:
+        reply = _rpc(lines, 1, "initialize", {"clientInfo": {"name": "autoswarm", "version": __version__},
+                                               "capabilities": {}})
+        if reply.get("schema", {}).get("version") != 1:
+            raise SwarmError("catalog_unavailable", "Unsupported Muse MSP version")
+        lines.send({"method": "initialized"})
+        if method == "usage/read":
+            lines.send({"id": 2, "method": method})
+            value = lines.wait(lambda row: row.get("id") == 2 and "method" not in row)
+            return value.get("result") or {}
+        return _rpc(lines, 2, method, {})
+
+
+def _muse(command):
+    listed = []
+    for row in muse_query(command, "model/list").get("models") or []:
+        if not isinstance(row, dict) or not isinstance(row.get("modelId"), str):
+            continue
+        tiers = row.get("variants")
+        if not isinstance(tiers, list):
+            tiers = [e.get("tier") for e in row.get("reasoningEffortVariants") or [] if isinstance(e, dict)]
+        listed.append({"id": row["modelId"], "label": row.get("displayLabel") or row["modelId"],
+                       "efforts": [tier for tier in tiers if isinstance(tier, str)],
+                       "default": bool(row.get("isDefault")), "default_effort": row.get("defaultReasoningEffort")})
+    return {"models": listed, "efforts": []}
+
+
+def _opencode_cli(command):
+    # V1 prints a route on its own line and, with --verbose, a JSON model
+    # immediately below it. Only retain the route and advertised variant keys.
+    text = _run([*command, "models", "--verbose"])
+    decoder = json.JSONDecoder()
+    listed = {}
+    for match in re.finditer(r"^([\w.-]+/[\w.:@/-]+)[ \t]*\r?$", text, re.MULTILINE):
+        key = match[1]
+        entry = listed.setdefault(key, {"id": key, "label": key, "efforts": [], "default": False})
+        offset = match.end() + 1
+        if text[offset:offset + 1] != "{":
+            continue
+        try:
+            model, _ = decoder.raw_decode(text, offset)
+        except (ValueError, RecursionError):
+            continue  # The route itself is usable even without its metadata.
+        variants = model.get("variants")
+        if isinstance(variants, dict):
+            entry["efforts"] = list(variants)
+    return {"models": list(listed.values()), "efforts": []} if listed else None
+
+
+READERS = {"codex": _codex, "cursor": _cursor, "claude-code": _claude, "muse": _muse}
 
 
 def catalog(config, provider) -> dict:
@@ -407,13 +459,20 @@ def catalog(config, provider) -> dict:
     provider = canonical(provider)
     reader = READERS.get(provider)
     if reader:
-        value = reader(command_for(provider, config))
+        try:
+            value = reader(command_for(provider, config))
+        except SwarmError as error:
+            if provider != "muse" or error.code not in ("catalog_unavailable", "provider_unavailable"):
+                raise
+            value = None
     elif provider == "jiuwen":
         from .jiuwen import models
         value = models(config)
     elif provider in ACP_PROVIDERS or provider == "opencode":
         try:
             value = _acp(provider, config)
+            if provider == "opencode" and value is None:
+                value = _opencode_cli(command_for(provider, config))
         except SwarmError as exc:
             if provider == "antigravity" and exc.code == "native_auth_required":
                 raise SwarmError(exc.code, ANTIGRAVITY_LOGIN) from exc

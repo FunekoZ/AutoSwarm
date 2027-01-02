@@ -2,9 +2,10 @@ import { icon } from './icons.mjs';
 import { t } from './i18n.mjs';
 import { escape as h } from './personal.mjs';
 
-const levels = ['low','medium','high','xhigh','max'];
 const natural = new Intl.Collator('en', { numeric:true, sensitivity:'base' });
 const fold = value => (value || '').toLowerCase();
+const NO_EFFORT = new Set(['cursor', 'jiuwen']);
+const effortOnly = /^(?:none|minimal|low|medium|high|xhigh|max)(?:[-_.:](?:fast|thinking))?$/i;
 
 // Suggest a literal fragment of a listed ID. Drop version numbers and a
 // provider prefix, keeping compound names intact. Never synthesize a model ID.
@@ -13,15 +14,17 @@ function parts(tool, id) {
   const base = effort ? id.slice(0,-effort.length-1) : id;
   const stem = base.replace(/[-_.:]v?\d+(?:[.-]\d+)*$/i,'');
   const tail = stem.replace(/^[a-z]+[-_.:/](?:v?\d+(?:\.\d+)*[-_.:/])?/i,'');
-  const family = tool === 'claude' ? id : /[a-z]/i.test(tail) ? tail : stem || base;
+  const family = tool === 'claude' ? id : (/[a-z]/i.test(tail) && !effortOnly.test(tail)) ? tail : stem || base;
   return { family, effort };
 }
 
-export function choices(catalog, tool, kind, field, name, effort) {
+export function choices(catalog, tool, kind, field, name = '', effort = '') {
+  const family = kind === 'family';
+  if (field === 'effort' && (NO_EFFORT.has(tool) || (tool === 'agy' && !family))) return [];
   const entries = new Map(), strengths = new Set();
   const needle = fold(name.trim());
-  const family = kind === 'family';
-  for (const model of catalog.models) {
+  const globalEfforts = Array.isArray(catalog?.efforts) ? catalog.efforts : [];
+  for (const model of catalog?.models || []) {
     const {id, label} = model;
     const pieces = parts(tool,id);
     if (field === 'effort') {
@@ -36,7 +39,7 @@ export function choices(catalog, tool, kind, field, name, effort) {
     const value = family ? pieces.family : id;
     const key = fold(value);
     const hint = value !== id ? id : (label && label!==id ? label : '');
-    const supported = pieces.effort ? [pieces.effort] : model.efforts;
+    const supported = pieces.effort ? [pieces.effort] : (model.efforts?.length ? model.efforts : globalEfforts);
     const sameEffort = !effort || !supported?.length || supported.some(level=>fold(level)===fold(effort));
     const prior = entries.get(key);
     if (!prior || (prior.sameEffort !== sameEffort ? sameEffort : natural.compare(id, prior.id)>0)) {
@@ -44,7 +47,7 @@ export function choices(catalog, tool, kind, field, name, effort) {
     }
   }
   if (field === 'effort') {
-    const available = strengths.size ? [...strengths] : catalog.efforts?.length ? catalog.efforts : levels;
+    const available = strengths.size ? [...strengths] : globalEfforts;
     return available.map(value=>({value}));
   }
   return [...entries.values()];
@@ -98,12 +101,14 @@ export function bindModelPicker(root, read) {
     const row=field.closest('.dp-model');
     const tool=row.querySelector('[data-key=tool]').value;
     const kind=row.querySelector('[data-key=kind]')?.value;
+    const effortField=row.querySelector('[data-key=effort]');
     const current=field.value;
     const catalog=catalogs.get(tool);
+    const isEffort=field.dataset.key==='effort';
     const list=choices(catalog || {models:[]},tool,kind,field.dataset.key,
-      row.querySelector('[data-key=name]')?.value || '', row.querySelector('[data-key=effort]').value);
+      row.querySelector('[data-key=name]')?.value || '', effortField && !effortField.disabled ? effortField.value : '');
     items=list.filter(item=>fold(item.value).includes(query) || fold(item.hint).includes(query));
-    const status=pending?t('正在读取可用型号…'):list.length?t('未找到匹配项，可直接输入'):t('未读取到型号，可直接输入');
+    const status=pending?t(isEffort?'正在读取可用强度…':'正在读取可用型号…'):list.length?t('未找到匹配项，可直接输入'):t(isEffort?'未读取到强度候选，可直接输入':'未读取到型号，可直接输入');
     menu.innerHTML=items.length ? items.map(({value,hint,sameEffort},i)=>`<div role="option" id="dp-choice-${i}" data-choice="${i}"
       aria-selected="${fold(value)===fold(current)}"><span>${h(value)}${hint?`<small>${h(hint)}</small>`:''}${sameEffort===false?`<small>${t('请选择可用强度')}</small>`:''}</span>
       ${fold(value)===fold(current)?icon('check'):''}</div>`).join('') : `<div class="dp-empty" role="status">${status}</div>`;
@@ -132,7 +137,7 @@ export function bindModelPicker(root, read) {
       request.then(result=>{
         if (loading.get(tool)!==request) return;
         loading.delete(tool);
-        if (result?.models?.length) catalogs.set(tool,result);
+        if (result?.models?.length || result?.efforts?.length) catalogs.set(tool,result);
         if (field?.closest('.dp-model').querySelector('[data-key=tool]').value===tool) {
           pending=false;
           render();
@@ -149,7 +154,7 @@ export function bindModelPicker(root, read) {
     el.focus({preventScroll:true});
     if (picked.sameEffort===false) {
       const effort=el.closest('.dp-model').querySelector('[data-key=effort]');
-      if (!effort.disabled) {
+      if (effort && !effort.disabled) {
         effort.focus({preventScroll:true});
         open(effort);
       }

@@ -35,6 +35,7 @@ let lastSnapshot, controlHome, controlPromise, controlError = '', sending = fals
 let flushing = false;
 // The agents Desk knows: the same list the window shows (renderer/agents.json).
 const AGENT_NAMES = require('../renderer/agents.json').names, PROVIDERS = Object.keys(AGENT_NAMES);
+const DISPATCH_TOOLS = new Set(PROVIDERS.map(id => ({ 'claude-code': 'claude', antigravity: 'agy' })[id] || id));
 // Installed-CLI check per records home (executable --version only, no model calls).
 const availability = new Map();
 const inputPump = setInterval(async () => {
@@ -538,7 +539,7 @@ app.whenReady().then(async () => {
     const token = generation;
     let args, input = '';
     if (action === 'load') args = ['desk', 'dispatch'];
-    else if (action === 'models' && ['codex', 'agy', 'claude'].includes(value)) args = ['desk', 'dispatch', '--models', value];
+    else if (action === 'models' && DISPATCH_TOOLS.has(value)) args = ['desk', 'dispatch', '--models', value];
     else if (action === 'save' && value?.revision && value.settings) {
       args = ['desk', 'dispatch', '--save'];
       input = JSON.stringify(value);

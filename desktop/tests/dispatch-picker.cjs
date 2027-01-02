@@ -44,7 +44,19 @@ let app;
 (async () => {
   try {
     fs.mkdirSync(home);
-    fs.writeFileSync(config, JSON.stringify({ dispatch }));
+    const peer = path.join(scratch,'msp.py');
+    fs.writeFileSync(peer, `import json, sys
+for line in sys.stdin:
+    query = json.loads(line)
+    method = query['method']
+    if method == 'initialized':
+        continue
+    assert method in ('initialize', 'model/list')
+    result = {'schema':{'version':1}} if method == 'initialize' else {'models':[
+        {'modelId':'native-ember','displayLabel':'Fixture Ember','variants':['medium','high']}]}
+    print(json.dumps({'id':query['id'],'result':result}),flush=True)
+`);
+    fs.writeFileSync(config, JSON.stringify({ dispatch, providers:{muse:{command:[interpreter,peer]}} }));
     app = await electron.launch({ args: [desktop], cwd: scratch, env });
     const page = await app.firstWindow();
     page.setDefaultTimeout(12000);
@@ -151,6 +163,18 @@ let app;
     await name(0).press('Tab');
     await save();
     assert.deepEqual(savedModels(), [{ ...chosen[0], model: 'Custom-Local-Model' }, chosen[1], chosen[2]]);
+    // This lookup crosses the real Electron IPC, CLI parser, and MSP probe.
+    const platform = row(0).locator('[data-key="tool"]');
+    assert.equal(await platform.locator('option').count(), 15);
+    await platform.selectOption('muse');
+    await name(0).click();
+    await option(/native-ember/).click();
+    await row(0).locator('[data-key="effort"]').click();
+    await option(/^\s*high\s*$/).click();
+    await editor.locator('[data-edit="save"]').click();
+    await until(() => savedModels()[0].tool === 'muse', 'MSP choice saved');
+    assert.deepEqual(savedModels()[0],{tool:'muse',model:'native-ember',effort:'high',priority:1});
+    assert.equal(JSON.parse(fs.readFileSync(config,'utf8')).dispatch.tools.muse, undefined);
     const calls = path.join(home, 'calls');
     assert.ok(!fs.existsSync(calls) || fs.readdirSync(calls).length === 0, 'no tasks were dispatched');
     assert.deepEqual(errors, []);

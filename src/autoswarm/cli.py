@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import __version__, engine, approvals, messages
 from .hosts import deliver, detect_parent
-from .providers import BINARIES, discover
+from .providers import BINARIES, POOL_TO_TOOL, discover
 from .records import Records, SwarmError, read_json, write_json
 
 
@@ -27,7 +27,7 @@ def parser() -> argparse.ArgumentParser:
     view.add_argument("--role", help="Read one role's working instructions by ID or name without querying providers")
     commands.add_parser("preview", help="Check a role without sending a prompt").add_argument("--role", required=True)
     item = commands.add_parser("lead-transfer", help="Check the lead's quota and alternatives, or transfer with a brief")
-    item.add_argument("--from-pool", choices=("codex", "claude", "gemini", "3p"), help="Current subscription pool if the host cannot identify it")
+    item.add_argument("--from-pool", choices=tuple(POOL_TO_TOOL), help="Current subscription pool if the host cannot identify it")
     item.add_argument("--cwd", "-C")
     item.add_argument("--input", help="Start a new lead with a UTF-8 handoff brief, or - for stdin. Omit to preview")
     item.add_argument("--confirmed", metavar="CHOICE", help="The confirmation_choice approved by the user for this transfer")

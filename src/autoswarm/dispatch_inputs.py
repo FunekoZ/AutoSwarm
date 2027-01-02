@@ -16,7 +16,7 @@ from .records import SwarmError
 
 CODEX_TIMEOUT = 15
 AGY_TIMEOUT = 20
-CLAUDE_SAMPLE_AGE = 600
+SAMPLE_AGE = 600
 MODEL_ID = re.compile(r"[a-z0-9][a-z0-9._:/@-]*(?:\[1m\])?", re.IGNORECASE | re.ASCII)
 CADENCE = re.compile(r"(?:^|-)(session|5h|5-hour|five[ -]hour|weekly)(?: limit)?$")
 PROBE_ERRORS = (OSError, SwarmError, subprocess.TimeoutExpired)
@@ -44,7 +44,7 @@ def _window(left, reset):
 
 def _pool(slots, now, stale=False):
     stale = stale or any(window["reset"] is not None and window["reset"] <= now for window in slots.values())
-    return {"five_hour": slots.get("five_hour"), "weekly": slots.get("weekly"), "stale": stale}
+    return {"five_hour": None, "weekly": None, **slots, "stale": stale}
 
 
 def _model_ids(values):
@@ -75,7 +75,7 @@ def _capture(command, *args):
             _stop_probe(process)
             raise
         if process.returncode:
-            raise SwarmError("dispatch_probe_failed", "Antigravity CLI did not return data")
+            raise SwarmError("dispatch_probe_failed", "Provider CLI did not return data")
     return stdout.decode("utf-8-sig", "replace")
 
 
@@ -265,7 +265,7 @@ def _claude(_command):
             slots[period] = _window(100 - value["used_percentage"], reset)
     if not slots:
         return unavailable
-    return [], {"claude": _pool(slots, now, stale=now - modified > CLAUDE_SAMPLE_AGE)}, []
+    return [], {"claude": _pool(slots, now, stale=now - modified > SAMPLE_AGE)}, []
 
 
 READERS = {"codex": _codex, "agy": _agy, "claude": _claude}
@@ -286,7 +286,17 @@ def model_choices(config: dict, tool: str) -> dict:
                       if MODEL_ID.fullmatch(item["id"])]
             if listed:
                 return {"models": listed, "efforts": _model_ids(catalog["efforts"])}
-    except (*PROBE_ERRORS, AttributeError, TypeError, ValueError):
+        if tool in providers.EXTRA_TOOLS:
+            catalog = models.catalog(config, tool)
+            listed = []
+            for item in catalog["models"]:
+                # Cursor's grouped variants are complete launch IDs, not a separate effort flag.
+                variants = item.get("variants", {})
+                for key in list(variants.values()) or [item["id"]]:
+                    if isinstance(key, str) and key.isprintable() and key.strip() and len(key) <= 512:
+                        listed.append(_choice(key, item.get("label"), [] if variants else item.get("efforts", [])))
+            return {"models": listed, "efforts": _model_ids(catalog.get("efforts", []))}
+    except (*PROBE_ERRORS, AttributeError, TypeError, KeyError, ValueError):
         # Native failures can include stderr or local paths. Keep manual entry available.
         pass
     return {"models": []}
@@ -296,12 +306,55 @@ def _read_tool(config, tool):
     try:
         command = providers.command_for(tool, config)
     except SwarmError:
-        return {"models": [], "pools": {}, "error": "Configured provider CLI unavailable"}
+        return {"models": [], "pools": {}, "error": "Configured provider CLI unavailable", "unavailable": True}
+    if tool in providers.EXTRA_TOOLS:
+        from .quota_sources import lookup
+        return lookup(config, tool, command)
     try:
         ids, pools, errors = READERS[tool](command)
     except PROBE_ERRORS:
         return {"models": [], "pools": {}, "error": "Provider dispatch probe failed"}
     return {"models": ids, "pools": pools, "error": "; ".join(errors)}
+
+
+def stale(pool, now):
+    # A slower concurrent query or catalog lookup can cross a reset or freshness deadline.
+    return (pool.get("stale", False) or now - pool.get("observed_at", now) > SAMPLE_AGE
+            or any(window and window.get("reset") is not None and window["reset"] <= now
+                   for window in (pool.get("five_hour"), pool.get("weekly"), pool.get("monthly"))))
+
+
+def covers(pool, model):
+    """A provider-specific allowance cannot authorize a different route."""
+    if "models" in pool:
+        return model in pool["models"]
+    if pool.get("default_only"):
+        return False
+    return not pool.get("prefix") or bool(model and model.startswith(pool["prefix"]))
+
+
+def for_role(config, ready, role):
+    inputs = read(config, ready)
+    hermes = inputs.get("hermes", {}).get("pools", {}).get("hermes", {})
+    if hermes.get("default_only"):
+        # hermes usage queries its default provider. Only that active route is covered.
+        try:
+            entries = models.catalog(config, "hermes")["models"]
+            hermes["models"] = [row["id"] for row in entries if row.get("default")]
+            inputs["hermes"]["models"] = [row["id"] for row in entries]
+        except (*PROBE_ERRORS, AttributeError, TypeError, ValueError, KeyError):
+            hermes["models"] = []
+    # Outside the Hermes scope check, only family matching needs a catalog.
+    # Avoid creating scratch ACP sessions during quota-only refreshes.
+    families = {m["tool"] for m in role["models"] if "family" in m and m["tool"] in providers.EXTRA_TOOLS}
+    needed = [k for k in ready if k in families and not inputs.get(k, {}).get("unavailable")
+              and not inputs.get(k, {}).get("models")]
+    if needed:
+        with ThreadPoolExecutor(max_workers=len(needed)) as executor:
+            results = {k: executor.submit(model_choices, config, k) for k in needed}
+            for key, result in results.items():
+                inputs.setdefault(key, {})["models"] = [item["id"] for item in result.result()["models"]]
+    return inputs
 
 
 def read(config: dict, tools: list[str]) -> dict:

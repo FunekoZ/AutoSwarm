@@ -29,6 +29,7 @@ class ACP:
         self.retry_prompt = None
         self.prompt_text = None
         self.active_prompt = None
+        self.quota_advertised = False
 
     def start(self):
         if self.n.task["provider"] in KEEPALIVE:
@@ -77,14 +78,15 @@ class ACP:
     def initialized(self, result):
         if result.get("protocolVersion") != 1:
             raise SwarmError("native_protocol_error", "Unsupported ACP protocol version")
-        self.n.progress("handshake", native_capabilities=result.get("agentCapabilities", {}))
+        capabilities = result.get("agentCapabilities") or {}
+        self.n.progress("handshake", native_capabilities=capabilities)
+        self.quota_advertised = isinstance(capabilities.get("quota"), dict)
         # Images go in a prompt only to an agent that advertises them.
-        self.accepts_images = bool(((result.get("agentCapabilities") or {}).get("promptCapabilities") or {}).get("image"))
+        self.accepts_images = bool((capabilities.get("promptCapabilities") or {}).get("image"))
         session = self.n.task.get("native_session_id")
         params = {"cwd": self.n.task["workspace"], "mcpServers": []}
         method = "session/new"
         if session:
-            capabilities = result.get("agentCapabilities", {})
             if capabilities.get("loadSession"):
                 method = "session/load"
             elif "resume" in capabilities.get("sessionCapabilities", {}):
@@ -156,15 +158,16 @@ class ACP:
                 self.n.send({"id": request, "result": {"outcome": {"outcome": "cancelled"}}})
 
     def quota_stop(self, event):
-        from .agy_checkpoint import quota_error
+        from .quota_signals import acp_quota
         session = self.n.output.session_id
-        if (not session or self.n.task.get("message_only") or self.active_prompt != (event["id"], session)
-                or self.n.turn_done.is_set() or self.interrupted_for_message or self.permissions or self.interactions
-                or not quota_error(event, session)):
+        provider = self.n.task["provider"]
+        if (not session or self.active_prompt != (event["id"], session) or not self.n.quota_eligible()
+                or self.interrupted_for_message or self.permissions or self.interactions
+                or not acp_quota(provider, event, session, self.quota_advertised)):
             return False
         self.active_prompt = None
         self.n.output.error_code = "quota_exhausted"
-        self.n.output.error = "Antigravity reported exhausted quota"
+        self.n.output.error = "Antigravity reported exhausted quota" if provider == "antigravity" else f"{provider} reported exhausted quota"
         self.n.output.terminal = True
         self.n.finish_turn()
         return True
@@ -246,7 +249,10 @@ class ACP:
             meta = update.get("_meta", {})
             if self.n.task["provider"] == "jiuwen" and update.get("sessionUpdate") == "session_info_update" and meta.get("autoswarm/nativeSessionId"):
                 # JiuwenSwarm names a new session when its first run starts (AutoSwarm's bridge reports it).
-                self.n.session(str(meta["autoswarm/nativeSessionId"]))
+                session = str(meta["autoswarm/nativeSessionId"])
+                if self.active_prompt and self.active_prompt[1] == params["sessionId"]:
+                    self.active_prompt = (self.active_prompt[0], session)
+                self.n.session(session)
                 return
             if update.get("sessionUpdate") in {"tool_call", "tool_call_update"} and update.get("toolCallId"):
                 self.remember_tool(update)

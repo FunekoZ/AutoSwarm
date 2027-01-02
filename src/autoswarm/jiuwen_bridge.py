@@ -126,9 +126,12 @@ class Rendering:
             call = payload.get("tool_call") or {}
             name, args = call.get("name") or payload.get("tool_name") or "tool", arguments(call.get("arguments"))
             title = tool_title(name, args)
+            kind = tool_kind(name)
+            paths = (args.get("path"), args.get("file_path")) if kind == "edit" else ()
             self.bridge.tools[str(call.get("tool_call_id"))] = name  # A permission card names it by this ID.
             update({"sessionUpdate": "tool_call", "toolCallId": str(call.get("tool_call_id") or uuid.uuid4().hex),
-                    "title": f"{member} · {title}" if member else title, "kind": tool_kind(name), "status": "in_progress", "rawInput": args})
+                    "title": f"{member} · {title}" if member else title, "kind": kind, "status": "in_progress", "rawInput": args,
+                    "locations": [{"path": path} for path in paths if isinstance(path, str)]})
             self.streamed = ""
         elif kind == "chat.tool_result":
             text = payload.get("rendered_result") or payload.get("result") or ""
@@ -199,6 +202,10 @@ class Turn:
         return reason
 
 
+class QuotaStop(RuntimeError):
+    """The active Jiuwen model returned its quota_exhausted business code."""
+
+
 class ProcessTurn(Turn):
     """One prompt as one `jiuwenswarm-process --run-jsonl`."""
 
@@ -251,7 +258,7 @@ class ProcessTurn(Turn):
                 record = json.loads(raw)
             except ValueError:
                 continue
-            if not isinstance(record, dict):
+            if not isinstance(record, dict) or record.get("request_id", self.request_id) != self.request_id:
                 continue
             session = record.get("session_id")
             if session and session != bridge.session:
@@ -278,6 +285,10 @@ class ProcessTurn(Turn):
             return self.ended("end_turn")
         if status == "cancelled" or error.get("code") in {"CANCELLED", "INPUT_CLOSED"}:
             return self.ended("cancelled")
+        if (status == "failed" and result.get("request_id") == self.request_id and result.get("session_id") == bridge.session
+                and error.get("code") == "quota_exhausted" and error.get("retryable") is not True
+                and not self.cancelled and not self.failure):
+            raise QuotaStop("JiuwenSwarm reported exhausted model quota")
         raise RuntimeError(f"JiuwenSwarm run {status}: {error.get('code') or ''} {error.get('message') or ''}".strip())
 
 
@@ -385,6 +396,11 @@ class GatewayTurn(Turn):
             inner = payload.get("event_type") or event
             member = (payload.get("member_id") or payload.get("member_name") or "teammate") if payload.get("role") == "teammate" else None
             if event == "chat.error" or inner in {"chat.error", "team.error"}:
+                if (inner == "chat.error" and payload.get("session_id") == bridge.session and not member
+                        and payload.get("code") == "quota_exhausted" and not payload.get("detail_key")
+                        and payload.get("retryable") is not True and not self.cancelled and not self.unanswered
+                        and not self.failure and not OPEN_TASK & set(tasks.values())):
+                    raise QuotaStop("JiuwenSwarm reported exhausted model quota")
                 raise RuntimeError("JiuwenSwarm team: " + str(payload.get("error") or payload.get("message") or payload.get("content") or inner))
             if event in {"chat.ask_user_question", "plan.approval_required"}:
                 self.unanswered += 1
@@ -460,6 +476,9 @@ class Bridge:
     def prompt(self, request, turn):
         try:
             self.emit({"id": request["id"], "result": {"stopReason": turn.run()}})
+        except QuotaStop as error:
+            self.emit({"id": request["id"], "error": {"code": -32003, "message": str(error),
+                                                    "data": {"sessionId": self.session}}})
         except Exception as error:
             self.emit({"id": request["id"], "error": {"code": -32603, "message": str(error)}})
         finally:

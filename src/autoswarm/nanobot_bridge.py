@@ -21,6 +21,10 @@ from pathlib import Path
 import uuid
 
 
+FILE_TOOLS = {"apply_patch", "edit_file", "write_file"}
+READ_TOOLS = {"read_file", "list_dir", "search", "grep", "web_fetch", "web_search"}
+
+
 def load_native_config(args):
     from nanobot.config.loader import load_config, resolve_config_env_vars, set_config_path
     path = Path(args.config).expanduser().resolve() if args.config else None
@@ -116,8 +120,12 @@ class Bridge:
                 # What each tool is given and how it ended, as ACP agents report theirs (Desk shows the command).
                 arguments = getattr(event, "arguments", None)
                 if event.type == "tool.started":
-                    self.update({"sessionUpdate": "tool_call", "toolCallId": str(event.tool_call_id), "title": event.name or "native tool",
-                                 "status": "in_progress", **({"rawInput": arguments} if isinstance(arguments, dict) else {})})
+                    name = event.name
+                    kind = "edit" if name in FILE_TOOLS else "execute" if name == "exec" else "read" if name in READ_TOOLS else "other"
+                    path = arguments.get("path") if kind == "edit" and isinstance(arguments, dict) else None
+                    self.update({"sessionUpdate": "tool_call", "toolCallId": str(event.tool_call_id), "title": name or "native tool",
+                                 "kind": kind, "status": "in_progress", **({"rawInput": arguments} if isinstance(arguments, dict) else {}),
+                                 **({"locations": [{"path": path}]} if isinstance(path, str) else {})})
                 elif event.type in {"tool.completed", "tool.failed"}:
                     error = getattr(event, "error", None)
                     self.update({"sessionUpdate": "tool_call_update", "toolCallId": str(event.tool_call_id),

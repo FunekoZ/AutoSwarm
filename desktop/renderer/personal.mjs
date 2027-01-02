@@ -3,42 +3,105 @@ import { t, locale } from './i18n.mjs';
 import { providers, logoFile } from './model.mjs';
 
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
-export const tools = { codex: 'Codex', agy: 'Antigravity', claude: 'Claude Code' };
-export const pools = {codex: 'Codex', gemini: 'Antigravity · Gemini', '3p':'Antigravity · Claude', claude: 'Claude Code'};
+const TOOL_ORDER = ['codex', 'agy', 'claude', 'opencode', 'cursor', 'copilot', 'muse', 'codebuddy', 'hermes', 'nanobot', 'dsh', 'grok', 'kimi', 'jiuwen'];
+const providerKey = tool => ({ claude: 'claude-code', agy: 'antigravity' })[tool] || tool;
+export const tools = Object.fromEntries(TOOL_ORDER.map(key => [key, providers[providerKey(key)] || key]));
+export const pools = Object.fromEntries(TOOL_ORDER.flatMap(key =>
+  key === 'agy' ? [['gemini', 'Antigravity · Gemini'], ['3p', 'Antigravity · Claude']] : [[key, tools[key]]]
+));
 const causes = {
   available:'可派发', below_limit:'低于停派线', unknown_quota:'额度未知', stale:'读数过期', metered:'按量计费',
   disabled:'已停用', unconfigured:'未配置', unavailable:'工具不可用', model_disabled:'型号已停用',
-  model_unavailable:'找不到型号', unsupported_tool:'暂不支持'
+  model_unavailable:'找不到型号', unsupported_tool:'暂不支持', unsupported_effort:'不支持该强度'
 };
 export const reason = code => t(causes[code] || code);
 const num = (n, digits = 1) => n == null ? '—' : n.toLocaleString(locale(), {maximumFractionDigits:digits});
 const date = seconds => new Date(seconds*1000).toLocaleString(locale(),{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
-const iconFor = tool => `<img alt="" class="provider-logo" src="../assets/agents/${logoFile(({claude:'claude-code', agy:'antigravity'})[tool] || tool)}">`;
+const iconFor = tool => `<img alt="" class="provider-logo" src="../assets/agents/${logoFile(providerKey(tool))}">`;
 const amount = n => Math.min(100,Math.max(0,Number(n)||0));
+const hasWindow = (pool, key) => pool.billing !== 'metered' && pool.enabled && !!pool[key];
+const hasAnyWindow = pool => hasWindow(pool, 'five_hour') || hasWindow(pool, 'weekly') || hasWindow(pool, 'monthly');
+const hasUsageData = row => !!row && (row.total_tokens != null || row.status === 'partial' || (Array.isArray(row.daily) && row.daily.some(d => d.tokens != null)));
 
-function windowCell(pool, key, limit) {
+function windowCell(pool, key, limit, period) {
   const entry = pool[key];
-  if (pool.billing === 'metered' || !pool.enabled || !entry) return '<span class="q-empty">—</span>';
-  const left = amount(entry.left);
-  const tone = pool.stale ? 'stale' : left < (pool.limits?.[limit] ?? 1) ? 'below' : '';
-  const rate = entry.percent_per_hour;
-  return `<div class="q-window ${tone}">
-    <div><strong>${num(left)}%</strong><span>${entry.reset ? t('重置于 {time}',{time:date(entry.reset)}) : t('重置时间未知')}</span></div>
-    <meter min="0" max="100" value="${left}" aria-label="${t('剩余额度')}"></meter>
-    <small class="q-meta"><span>${rate == null ? t('暂无消耗速度') : t('平均消耗 {rate} 个百分点/小时',{rate:num(rate,2)})}</span>
-      <span>${t('停派线 {limit}%',{limit:num(pool.limits?.[limit] ?? 1, 3)})}</span></small>
-  </div>`;
+  const inner = (pool.billing === 'metered' || !pool.enabled || !entry) ? '<span class="q-empty">—</span>' : (() => {
+    const left = amount(entry.left);
+    const tone = pool.stale ? 'stale' : (left === 0 || left < (pool.limits?.[limit] ?? 1)) ? 'below' : '';
+    const rate = entry.percent_per_hour;
+    return `<div class="q-window ${tone}">
+      <div><strong>${num(left)}%</strong><span>${entry.reset ? t('重置于 {time}',{time:date(entry.reset)}) : t('重置时间未知')}</span></div>
+      <meter min="0" max="100" value="${left}" aria-label="${t('剩余额度')}"></meter>
+      <small class="q-meta"><span>${rate == null ? t('暂无消耗速度') : t('平均消耗 {rate} 个百分点/小时',{rate:num(rate,2)})}</span>
+        <span>${t('停派线 {limit}%',{limit:num(pool.limits?.[limit] ?? 1, 3)})}</span></small>
+    </div>`;
+  })();
+  return `<div class="q-cell" data-period="${escape(t(period))}">${inner}</div>`;
 }
 
-function usageTable(rows) {
-  const max = Math.max(1,...rows.flatMap(row=>row.daily.map(d=>d.tokens||0)));
-  const dates = rows[0]?.daily || [];
+function sourceNote(pool) {
+  if (pool.source !== 'unsupported' || pool.billing === 'metered' || hasAnyWindow(pool)) return '';
+  return `<span class="q-source" title="${escape(t('无自动读数源，可由显式额度文件提供'))}">${t('无自动读数')}</span>`;
+}
+
+const usageDetails = {
+  cursor_no_local_token_usage: 'Cursor 不记录本机 Token 用量',
+  hermes_call_logs_only: '仅统计 Hermes 写入的调用日志',
+  dsh_compressed_logs_require_python_314: 'DeepSeek Harness 压缩日志需要 Python 3.14+'
+};
+function usageStatusBadge(status, detail) {
+  const tip = usageDetails[detail] ? ` title="${escape(t(usageDetails[detail]))}"` : '';
+  if (status === 'partial') return `<small class="q-usage-partial"${tip}>${t('部分记录')}</small>`;
+  if (status === 'unsupported') return `<small class="q-usage-unsupported"${tip}>${t('无可靠来源')}</small>`;
+  if (status === 'no_data') return `<small class="q-usage-nodata"${tip}>${t('无记录')}</small>`;
+  return '';
+}
+
+function usageDayCell(day, max, status) {
+  if (day.tokens == null) {
+    const note = status === 'unsupported' ? t('无可靠来源') : t('无可用读数');
+    return `<td><span class="q-empty" title="${escape(day.date)} · ${escape(note)}">—</span></td>`;
+  }
+  return `<td><span title="${escape(day.date)} · ${num(day.tokens,0)}">${num(day.tokens,0)}</span><progress max="${max}" value="${day.tokens}"></progress></td>`;
+}
+
+function inactivePoolsSection(list) {
+  if (!list.length) return '';
+  const count = new Set(list.map(pool => pool.tool)).size;
+  return `<details class="q-more" data-key="quota-inactive-pools">
+    <summary>${icon('chevron')}<span>${t('未配置且无用量的平台（{count}）', { count })}</span></summary>
+    <div class="q-inactive-list">${list.map(pool => `<div class="q-inactive-item">
+      ${iconFor(pool.tool)}<div class="q-inactive-info"><b>${escape(pools[pool.id] || pool.id)}</b>
+      <div class="q-inactive-meta"><span class="q-status ${escape(pool.status)}">${escape(reason(pool.status))}</span>${sourceNote(pool)}</div></div>
+      <span class="q-empty">—</span>
+    </div>`).join('')}</div>
+  </details>`;
+}
+
+function inactiveUsageSection(list) {
+  if (!list.length) return '';
+  return `<details class="q-more" data-key="quota-inactive-usage">
+    <summary>${icon('chevron')}<span>${t('未配置且无用量的平台（{count}）', { count: list.length })}</span></summary>
+    <div class="q-inactive-list">${list.map(row => `<div class="q-inactive-item">
+      ${iconFor(row.tool)}<div class="q-inactive-info"><b>${escape(tools[row.tool] || row.tool)}</b>
+      <div class="q-inactive-meta">${usageStatusBadge(row.status, row.detail)}</div></div>
+      <span class="q-empty" title="${escape(row.status === 'unsupported' ? t('无可靠来源') : t('无可用读数'))}">—</span>
+    </div>`).join('')}</div>
+  </details>`;
+}
+
+function usageTable(active, inactive) {
+  const max = Math.max(1, ...active.flatMap(row => (row.daily || []).map(d => d.tokens || 0)));
+  const dates = active[0]?.daily || inactive[0]?.daily || [];
+  const table = active.length ? `<div class="q-table"><table><thead><tr><th>${t('平台')}</th>${dates.map(d=>`<th>${escape(d.date.slice(5).replace('-', '/'))}</th>`).join('')}<th>${t('合计')}</th><th>${t('日均')}</th></tr></thead>
+    <tbody>${active.map(row=>`<tr><th>${iconFor(row.tool)}${escape(tools[row.tool] || row.tool)}${usageStatusBadge(row.status, row.detail)}</th>
+      ${(row.daily || []).map(day=>usageDayCell(day, max, row.status)).join('')}
+      <td>${row.total_tokens == null ? '<span class="q-empty">—</span>' : `<b>${num(row.total_tokens,0)}</b>`}</td>
+      <td>${row.tokens_per_day == null ? '<span class="q-empty">—</span>' : num(row.tokens_per_day,0)}</td></tr>`).join('')}</tbody></table></div>`
+    : `<p class="q-empty-state">${t('近 7 天暂无已配置或有记录的平台用量。')}</p>`;
   return `<section class="q-usage"><h2>${t('本机用量')} <small>${t('近 7 天 · Token')}</small></h2>
-    <div class="q-table"><table><thead><tr><th>${t('平台')}</th>${dates.map(d=>`<th>${escape(d.date.slice(5).replace('-', '/'))}</th>`).join('')}<th>${t('合计')}</th><th>${t('日均')}</th></tr></thead>
-    <tbody>${rows.map(row=>`<tr><th>${iconFor(row.tool)}${tools[row.tool]} ${row.status === 'partial' ? `<small>${t('部分记录')}</small>` : ''}</th>
-      ${row.daily.map(day=>`<td><span title="${escape(day.date)} · ${num(day.tokens,0)}">${num(day.tokens,0)}</span><progress max="${max}" value="${day.tokens||0}"></progress></td>`).join('')}
-      <td><b>${num(row.total_tokens,0)}</b></td><td>${num(row.tokens_per_day,0)}</td></tr>`).join('')}</tbody></table></div>
-    <p>${t('仅统计本机日志。日均按有记录的完整日期计算，至少需要两天。横线表示没有可用读数。')}</p></section>`;
+    ${table}${inactiveUsageSection(inactive)}
+    <p>${t('仅统计本机日志。日均按有记录的完整日期计算，至少需要两天。横线表示无可用读数，不等于零。')}</p></section>`;
 }
 
 export function quotaPage({report, loading, error}, ready) {
@@ -47,17 +110,33 @@ export function quotaPage({report, loading, error}, ready) {
     <button class="small-button" data-action="quota-limits" aria-haspopup="dialog" ${ready?'':'disabled'}>${icon('settings')}${t('额度停派线')}</button>
     <button class="small-button" data-action="quota-refresh" ${!ready || loading?'disabled':''}>${icon('reload')}${t('刷新')}</button>
   </div>`;
+  let body = '';
+  if (report) {
+    const allPools = report.pools || [];
+    const allUsage = report.usage || [];
+    const activeTools = new Set();
+    for (const pool of allPools) if (pool.status !== 'unconfigured' || hasAnyWindow(pool)) activeTools.add(pool.tool);
+    for (const row of allUsage) if (hasUsageData(row)) activeTools.add(row.tool);
+    const activePools = allPools.filter(pool => activeTools.has(pool.tool));
+    const inactivePools = allPools.filter(pool => !activeTools.has(pool.tool));
+    const activeUsage = allUsage.filter(row => activeTools.has(row.tool));
+    const inactiveUsage = allUsage.filter(row => !activeTools.has(row.tool));
+    const showMonthly = activePools.some(pool => hasWindow(pool, 'monthly'));
+    const hasUnsupportedSource = allPools.some(pool => pool.source === 'unsupported');
+    const poolGrid = activePools.length ? `<div class="q-grid${showMonthly ? ' has-monthly' : ''}">
+        <div class="q-row q-head"><span>${t('额度池')}</span><span>${t('5 小时')}</span><span>${t('每周')}</span>${showMonthly ? `<span>${t('每月')}</span>` : ''}</div>
+        ${activePools.map(pool=>`<div class="q-row"><div class="q-name">${iconFor(pool.tool)}<div><b>${escape(pools[pool.id] || pool.id)}</b>
+          <div class="q-badges"><span class="q-status ${escape(pool.status)}">${escape(reason(pool.status))}</span>${sourceNote(pool)}</div></div></div>
+          ${windowCell(pool,'five_hour','stop_5h','5 小时')}${windowCell(pool,'weekly','stop_weekly','每周')}${showMonthly ? windowCell(pool,'monthly','stop_monthly','每月') : ''}</div>`).join('')}
+      </div>` : `<p class="q-empty-state">${t('暂无已配置或有本机用量的平台。')}</p>`;
+    body = `<section><h2>${t('套餐剩余额度')}</h2>
+      ${poolGrid}${inactivePoolsSection(inactivePools)}
+      <p>${t('按平台返回的重置时间计算本周期平均消耗。派发时会重新查询额度。')}${hasUnsupportedSource ? ' ' + t('无自动读数的平台仍可通过显式额度文件提供额度。') : ''}</p></section>
+      ${usageTable(activeUsage, inactiveUsage)}`;
+  }
   return `<div class="conversation-scroll quota-scroll"><div class="q-page">${controls}
     ${error ? `<p class="q-error" role="alert">${escape(error)}</p>` : ''}
-    ${report ? `<section><h2>${t('套餐剩余额度')}</h2>
-      <div class="q-grid">
-        <div class="q-row q-head"><span>${t('额度池')}</span><span>${t('5 小时')}</span><span>${t('每周')}</span></div>
-        ${report.pools.map(pool=>`<div class="q-row"><div class="q-name">${iconFor(pool.tool)}<div><b>${escape(pools[pool.id] || pool.id)}</b>
-          <span class="q-status ${escape(pool.status)}">${escape(reason(pool.status))}</span></div></div>
-          ${windowCell(pool,'five_hour','stop_5h')}${windowCell(pool,'weekly','stop_weekly')}</div>`).join('')}
-      </div>
-      <p>${t('按平台返回的重置时间计算本周期平均消耗。派发时会重新查询额度。')}</p></section>
-      ${usageTable(report.usage)}` : ''}
+    ${body}
     </div></div>`;
 }
 

@@ -8,7 +8,7 @@
 
 Define custom roles for your subagents and assign a model to each role. For example, use GPT to write code and Gemini to write documentation and build web frontends.
 
-Save the rules once and the lead can use your chosen model for future tasks of the same kind. You can also give a role backup models to use when the first choice runs low on quota.
+Save the rules once and the lead can use your chosen model for future tasks of the same kind. Built-in roles cover **Lead**, **Routine tasks**, **Frontend & docs** and **Mechanical tasks**, and you can give any role backup models to use when the first choice runs low on quota.
 
 ![The default Astra, Sol and Neon order with the Gemini family picker open](docs/assets/personal/roles-en.png)
 
@@ -16,25 +16,28 @@ Subagents try **Astra → Sol → Neon** by default, all at `xhigh` effort. Type
 
 ## Choose a worker by quota
 
-Set model priorities, reasoning effort and a fallback for each role. Candidates can use the lead’s own host, Codex, Claude Code or Antigravity.
+Assign a role to the current host or choose a model from [any of the 14 upstream CLIs](desktop/README.md#platform-support). The guide lists which tools report balances, usage and quota stops.
 
-- Tied external candidates are ranked by weekly headroom. With 60% of the quota and 40% of the week left, a candidate has 20 percentage points of headroom.
-- Set separate limits for five-hour and weekly windows. Automatic dispatch skips candidates below either reported limit, metered accounts and candidates with stale or unknown quota.
+- Tied external candidates are ranked by weekly headroom. With 60% of the quota and 40% of the week left, a candidate has 20 percentage points of headroom. Monthly windows do not count toward weekly headroom.
+- Set separate thresholds for five-hour, weekly and monthly windows where reported. Each defaults to 1%. A depleted balance or any reading below its threshold stops automatic dispatch.
+- Automatic dispatch skips unknown or stale readings and metered accounts. The new CLIs still accept manual `run --agent` calls before enrollment.
 - Run `autoswarm preview --role ordinary` to see the first choice, alternatives and reasons for skipping candidates. Previewing sends no task.
 
 ## Resume from a checkpoint
 
-When a subagent runs out of quota, the next available model checks the files, plan and recent actions in the same workspace, then continues the unfinished work. If that model also runs out, the role’s priorities determine who takes over next. **There is no cap on handoffs. Each assignment skips every quota pool it has exhausted.** When all candidates are out of quota, the lead receives the original task and progress from each handoff and finishes the work itself.
+When a subagent runs out of quota, the next available model checks the files, plan and recent actions in the same workspace, then continues the unfinished work. If that model also runs out, the role’s priorities determine who takes over next. **There is no cap on handoffs. Each assignment skips every quota pool it has exhausted**. When all candidates are out of quota, the lead receives the original task and progress from each handoff and finishes the work itself.
 
 The lead can also transfer work before it runs out. In Desk, open **Subagent settings** and select the lead. Choose **Let the lead decide**, **Ask me every time** or **Never transfer**. [See lead transfer settings](desktop/README.md#lead-transfer)
 
 ![Demo task showing Codex finishing the navigation check and Antigravity taking over the narrow-screen form check](docs/assets/personal/handoff-en.png)
 
-Foreground `run --role` calls follow handoffs directly. For background calls, the parent checks for handoffs when it runs `wait`. Codex, Claude Code or Antigravity must report an explicit quota stop. If instructions changed or permissions cannot be preserved, the lead must review progress first. Use `--no-auto-handoff` to disable automatic handoffs for a task.
+Foreground `run --role` calls follow handoffs directly. For background calls, the parent checks for handoffs when it runs `wait`. Automatic handoff starts only when the CLI returns an explicit, native quota stop for the current turn—generic HTTP 429 errors and plain error text do not count, and not every CLI provides this signal. If instructions changed or permissions cannot be preserved, the lead must review progress first. Use `--no-auto-handoff` to disable automatic handoffs for a task.
 
 ## Manage dispatch in Desk
 
-Open **Subagent settings** in the sidebar to customize roles, choose models, edit “Ask me first” rules and preview assignments. The **Quota and usage** page above it shows subscription balances and seven days of local usage. Choose **Quota limits** there to adjust when automatic assignment stops.
+Open **Subagent settings** in the sidebar to customize roles, choose models, edit “Ask me first” rules and preview assignments. The **Quota and usage** page above it shows subscription balances and seven days of local token usage. Choose **Quota limits** there to adjust when automatic assignment stops.
+
+![Example subscription balances and seven days of sample token usage](docs/assets/personal/quota-en.png)
 
 [New Desk controls and setup](desktop/README.md) · [Example role configuration](docs/examples/dispatch.json)
 

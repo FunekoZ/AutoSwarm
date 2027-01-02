@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from autoswarm import cli
+from autoswarm import cli, providers
 from autoswarm.desk import quota
 from autoswarm.records import Records, write_json
 
@@ -63,8 +63,8 @@ class DeskQuotaTests(unittest.TestCase):
         report = cli.dispatch(cli.parse_args(["desk", "quota"]), self.records)
         self.assertEqual(report["checked_at"], NOW)
         self.inputs.assert_called_once_with(self.records.config(), ["codex", "agy"])
-        codex, gemini, third_party, claude = report["pools"]
-        self.assertEqual([item["id"] for item in report["pools"]], ["codex", "gemini", "3p", "claude"])
+        codex, gemini, third_party, claude = report["pools"][:4]
+        self.assertEqual([item["id"] for item in report["pools"]], ["codex", "gemini", "3p", "claude", *providers.EXTRA_TOOLS])
         self.assertEqual(codex["status"], "below_limit")
         self.assertEqual(codex["limits"], {"stop_5h": 5, "stop_weekly": 1})
         self.assertEqual(codex["five_hour"]["left"], 4.5)
@@ -80,9 +80,9 @@ class DeskQuotaTests(unittest.TestCase):
         self.configure({"codex": {"enabled": False, "billing": "plan"}})
         report = quota.overview(self.records)
         self.inputs.assert_not_called()
-        self.assertEqual([row["status"] for row in report["pools"]], ["disabled", "unconfigured", "unconfigured", "unconfigured"])
+        self.assertEqual([row["status"] for row in report["pools"]], ["disabled"] + ["unconfigured"] * 14)
         for row in report["usage"]:
-            self.assertEqual(row["status"], "no_data")
+            self.assertIn(row["status"], ("no_data", "unsupported"))
             self.assertIsNone(row["total_tokens"])
             self.assertEqual([day["tokens"] for day in row["daily"]], [None] * 7)
 
@@ -104,9 +104,9 @@ class DeskQuotaTests(unittest.TestCase):
 
         report = quota.overview(self.records)
         self.inputs.assert_not_called()
-        codex, agy, claude = report["usage"]
-        self.assertEqual([row["total_tokens"] for row in report["usage"]], [44, 40, 15])
-        self.assertEqual([row["status"] for row in report["usage"]], ["available"] * 3)
+        codex, agy, claude = report["usage"][:3]
+        self.assertEqual([row["total_tokens"] for row in report["usage"][:3]], [44, 40, 15])
+        self.assertEqual([row["status"] for row in report["usage"][:3]], ["available"] * 3)
         self.assertEqual([day["tokens"] for day in codex["daily"]], [None, None, None, None, 10, 20, 14])
         self.assertEqual((codex["tokens_per_day"], codex["rate_days"]), (15, 2))
         self.assertIsNone(agy["tokens_per_day"])

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import sys
 
+from ..providers import DISPATCH_TOOLS
+
 # Commands whose message may follow its flags as one trailing argument (see cli.parse_args).
 PROMPT_COMMANDS = {"assistant", "start"}
 
@@ -17,7 +19,7 @@ def register(commands) -> None:
     item = desk_commands.add_parser("dispatch", help="Read dispatch preferences, list models or save edits from stdin")
     action = item.add_mutually_exclusive_group()
     action.add_argument("--save", action="store_true")
-    action.add_argument("--models", choices=("codex", "agy", "claude"), help="List native models without checking quota")
+    action.add_argument("--models", choices=tuple(DISPATCH_TOOLS), help="List native models without checking quota")
     desk_commands.add_parser("workspaces", help="List saved local projects from supported agents (read-only)")
     item = desk_commands.add_parser("status", help="Read the assistant binding without changing records")
     item.add_argument("--agent", help="The assistant conversation on this agent (default: the latest)")

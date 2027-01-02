@@ -27,6 +27,15 @@ BINARIES = {
     "hermes": "hermes", "nanobot": "nanobot", "dsh": "dsh", "grok": "grok", "kimi": "kimi",
     "antigravity": "agy", "jiuwen": "jiuwenswarm-process",
 }
+# Keep the historical short configuration keys and derive all other platforms
+# from the same registry used for native discovery and invocation.
+DISPATCH_TOOLS = {"codex": "codex", "agy": "antigravity", "claude": "claude-code"}
+EXTRA_TOOLS = tuple(name for name in BINARIES if name not in DISPATCH_TOOLS.values())
+DISPATCH_TOOLS.update({name: name for name in EXTRA_TOOLS})
+PROVIDER_TO_TOOL = {provider: tool for tool, provider in DISPATCH_TOOLS.items()}
+TOOL_POOLS = {key: ("gemini", "3p") if key == "agy" else (key,) for key in DISPATCH_TOOLS}
+POOL_TO_TOOL = {pool: key for key, pools in TOOL_POOLS.items() for pool in pools}
+
 # JiuwenSwarm and Nanobot are reached through AutoSwarm's own ACP bridge on their Python.
 ACP_PROVIDERS = {"cursor", "copilot", "codebuddy", "hermes", "nanobot", "dsh", "grok", "kimi", "antigravity", "jiuwen"}
 OWNED_SERVERS = ACP_PROVIDERS | {"opencode", "muse"}

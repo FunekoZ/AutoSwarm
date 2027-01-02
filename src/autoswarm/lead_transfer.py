@@ -12,7 +12,7 @@ from .hosts import detect_parent
 from .records import SwarmError, read_json
 
 
-POOL_TO_TOOL = {"codex": "codex", "claude": "claude", "gemini": "agy", "3p": "agy"}
+POOL_TO_TOOL = providers.POOL_TO_TOOL
 
 
 def _active_lead(records, owner, call_id):
@@ -55,8 +55,9 @@ def _pool(parent, task, requested):
         host = (parent or {}).get("host")
         model = (parent or {}).get("model")
     host = providers.ALIASES.get(host, host)
-    known = {"claude-code": "claude", "codex": "codex"}.get(host)
+    known = providers.PROVIDER_TO_TOOL.get(host)
     if host == "antigravity":
+        known = None
         if model:
             known = dispatch._pool("agy", model)
         elif requested and POOL_TO_TOOL.get(requested) != "agy":
@@ -103,9 +104,7 @@ def transfer(records, *, controller=None, from_pool=None, brief=None, cwd=None, 
     owner, parent, task = _caller(records, controller)
     pool = _pool(parent, task, from_pool)
     tool = POOL_TO_TOOL[pool]
-    limits = settings.get("limits", {}).get(pool, {})
-    source = dict(pool=pool, five_hour=None, weekly=None,
-                  stop_5h=limits.get("stop_5h", 1), stop_weekly=limits.get("stop_weekly", 1))
+    source = dict(pool=pool, five_hour=None, weekly=None, monthly=None, **dispatch.stop_lines(settings, pool))
     result["source"] = source
     option = settings["tools"].get(tool, {})
     if not option.get("enabled") or option["billing"] != "plan":
@@ -131,7 +130,7 @@ def transfer(records, *, controller=None, from_pool=None, brief=None, cwd=None, 
     ready = [key for key, value in settings["tools"].items()
              if key in tools and key in dispatch.TOOLS and (key == tool or key not in excluded)
              and value["enabled"] and value["billing"] == "plan"]
-    inputs = dispatch_inputs.read(config, ready)
+    inputs = dispatch_inputs.for_role(config, ready, role)
     launch = brief is not None and (mode == "auto" or confirmed is not None)
     with platform.bookkeeping_lease(records.home / "lead-transfer.lock") if launch else nullcontext():
         if launch:
@@ -148,16 +147,14 @@ def transfer(records, *, controller=None, from_pool=None, brief=None, cwd=None, 
         if records.config() != config:
             raise SwarmError("dispatch_changed", "Settings changed during the probe. Check the transfer again.")
         now = time.time()
-        # A reset can pass while a slower provider's probe is still running.
-        for snapshot in inputs.values():
-            for reading in snapshot.get("pools", {}).values():
-                if any(window and window.get("reset") is not None and window["reset"] <= now
-                       for window in (reading.get("five_hour"), reading.get("weekly"))):
-                    reading["stale"] = True
         snapshot = inputs.get(tool, {})
         reading = snapshot.get("pools", {}).get(pool, {})
-        reason = "stale" if reading.get("stale") else dispatch._quota(settings, pool, snapshot, now)[0]
-        source.update(five_hour=reading.get("five_hour"), weekly=reading.get("weekly"), reason=reason)
+        origin = task or parent or {}
+        model = origin.get("native_options", {}).get("model") or origin.get("model")
+        reason = "stale" if dispatch_inputs.stale(reading, now) else dispatch._quota(settings, pool, snapshot, now, model)[0]
+        if reading and (model or not from_pool) and not dispatch_inputs.covers(reading, model):
+            reason = "unknown_quota"
+        source.update({key: reading.get(key) for key in dispatch.WINDOWS}, reason=reason)
         if reason and reason != "below_limit":
             return dict(result, reason=reason)
         choice = dispatch._choose(settings, role, inputs, now, excluded, excluded_pools=trail)

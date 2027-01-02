@@ -115,6 +115,6 @@ class DispatchModelTests(unittest.TestCase):
 
     def test_cli_rejects_other_providers_and_writes(self):
         with redirect_stderr(io.StringIO()):
-            for flags in (["--models", "cursor"], ["--models", "codex", "--save"]):
+            for flags in (["--models", "not-a-provider"], ["--models", "codex", "--save"]):
                 with self.subTest(flags=flags), self.assertRaises(SystemExit):
                     cli.parse_args(["desk", "dispatch", *flags])

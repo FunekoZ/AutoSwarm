@@ -75,6 +75,20 @@ The usage table reads local logs and SQLite databases. Incomplete or capped scan
 | Kimi Code (`kimi`) | `wire.jsonl` (`$KIMI_CODE_HOME/sessions` and legacy `$KIMI_SHARE_DIR`) | Deduplicates step and usage records |
 | JiuwenSwarm (`jiuwen`) | `history.jsonl` (`$JIUWENSWARM_DATA_DIR/agent/sessions`) | Reads `chat.usage_summary` |
 
+## Task canvas
+
+**Canvas** follows **Chat** and **Trace** on the **Assistant** page. It lays out main conversations from left to right by start time, with subtasks to the right of the task that assigned them, so you can see what is running and who assigned what.
+
+![Three sample conversations: finished feedback sorting, a comparison view with a quota handoff, and eight page checks sharing one card](../docs/assets/personal/canvas-en.png)
+
+- **Filters**: show all or active tasks, over a range from 24 hours to 30 days. Click a date on the ruler to go to that day.
+- **Lines**: same-provider assignments, cross-provider assignments, quota handoffs and agent messages each have their own style. Messages show for the selected task by default.
+- **Groups**: six or more subtasks of one task, none with subtasks of its own, share one card. Click it to open them.
+- **Moving the view**: scroll to zoom, Shift + scroll to move sideways, and drag an empty area, the middle button or Space + drag to pan.
+- **Arranging**: drag a card, hold Shift to take its subtasks along, or drag a group by its title. Positions are saved on this computer; **Arrange** restores the automatic layout.
+- **Inspecting**: click a card for its prompt, last reply, related tasks and messages. Double-click to open the session or task.
+- **Keyboard**: arrow keys move between cards, Enter selects, `+` and `-` zoom, `0` fits everything, `L` goes to the latest work and `Esc` closes the details.
+
 ## Handoff history
 
 Desk groups the original assignment and its replacement in one subtask row. Expand it to inspect the quota stop, plan and file paths or return to the original task. Viewing history never starts a handoff. The landing-page A/B session in demo mode includes a [sample handoff](../docs/assets/personal/handoff-en.png).

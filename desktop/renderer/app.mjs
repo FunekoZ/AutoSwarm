@@ -4,6 +4,7 @@ import { project, providers, labels, count, taskTitle, logoFile } from './model.
 import { escape, quotaPage, handoffStatus, handoffDetails } from './personal.mjs';
 import { installSection, captureInstallView, restoreInstallView, patchInstallOutput } from './install.mjs';
 import { createEditor } from './dispatch-editor.mjs';
+import { createCanvas } from './canvas.mjs';
 import { createDemo } from '../electron/sample.mjs';
 import { combine, activity, turns } from './streams.mjs';
 import { processView } from './stream-ui.mjs';
@@ -40,6 +41,13 @@ const editorPane = document.createElement('section');
 editorPane.id = 'dispatch-editor';
 editorPane.setAttribute('aria-labelledby','subagents-title');
 const editor = createEditor(editorPane);
+const canvasPane = document.createElement('section');
+canvasPane.id = 'canvas';
+const canvas = createCanvas(canvasPane, {
+  // A subtask opens on its own page, a main conversation as a session.
+  open(task) { selected = task.session.id; overview = false; workerId = task.parent && task.node ? task.id : null; render(); },
+  isStopping: node => isStopping(node)
+});
 const limitsEditor = createEditor(document.querySelector('#quota-limits'), { limitsOnly:true, onSave() {
   quotaState = {}; quotaEpoch++;
   if (personalPage === 'quota') loadQuota();
@@ -209,7 +217,7 @@ const assistantScroll = new Map();
 const pageOf = () => personalPage || (workerId && view.nodes.has(workerId) ? 'worker:' + workerId : composing ? 'new' : overview ? `assistant:${view.assistant?.id}:${tabOf()}` : 'session:' + selected);
 const assistantChat = page => /^assistant:.*:chat$/.test(page);
 const tabOf = () => tabs.get(tabKey()) || 'chat';
-const tabBar = () => `<div class="page-tabs" role="tablist" aria-label="${t('视图')}">${[['chat', '对话'], ['trace', '轨迹']].map(([key, label]) => `<button type="button" role="tab" class="page-tab ${tabOf() === key ? 'is-active' : ''}" aria-selected="${tabOf() === key}" data-tab="${key}">${t(label)}</button>`).join('')}</div>`;
+const tabBar = () => `<div class="page-tabs" role="tablist" aria-label="${t('视图')}">${[['chat', '对话'], ['trace', '轨迹'], ...(overview ? [['canvas', '画布']] : [])].map(([key, label]) => `<button type="button" role="tab" class="page-tab ${tabOf() === key ? 'is-active' : ''}" aria-selected="${tabOf() === key}" data-tab="${key}">${t(label)}</button>`).join('')}</div>`;
 const firstLine = text => String(text || '').trim().split(/\r?\n/)[0].slice(0, 200);
 const DECISIONS = { allow: '已允许', approve: '已允许', deny: '已拒绝', reject: '已拒绝' };
 /** 轨迹: every call of these agents in time order, each with its full process and decisions. */
@@ -523,6 +531,7 @@ function render(follow = false) {
   copies.clear(); copySeq = 0;
   app.classList.toggle('collapsed', collapsed);
   app.classList.toggle('worker-page', !!workerId);
+  const banners = () => `${browserPreview ? `<div class="preview-banner" role="status"><span>${t('浏览器预览 · 当前为示例数据，可切换会话、展开子任务查看')}</span><button data-action="settings">${t('连接真实记录 ↗')}</button></div>` : isDemo ? `<div class="preview-banner demo-banner" role="status"><span>${t('演示空间 · 示例数据，不连接真实 Agent，也不改动你的记录')}</span><button data-action="exit-demo">${t('退出演示，回到我的记录')}</button></div>` : ''}${status !== 'ready' ? `<div class="connection-banner ${status === 'error' ? 'error' : ''}" role="status">${escape(status === 'error' ? t(error) : t('正在读取本地记录…'))}<button data-action="reconnect">${t('重新连接')}</button></div>` : ''}`;
   if (personalPage === 'subagents') {
     // The sidebar receives live task updates. Keep the editor mounted so these
     // updates never steal focus or interrupt an in-progress edit.
@@ -535,9 +544,21 @@ function render(follow = false) {
       app.querySelector('main > .page-header').outerHTML = header();
       editor.syncLanguage();
     }
+  } else if (!personalPage && !(workerId && view.nodes.has(workerId)) && !composing && overview && tabOf() === 'canvas') {
+    if (editorPane.isConnected) editor.reset();
+    if (!canvasPane.isConnected) {
+      app.innerHTML = `${sidebar()}<main>${header()}${banners()}</main>`;
+      app.querySelector('main').append(canvasPane);
+    } else {
+      app.querySelector(':scope > aside').outerHTML = sidebar();
+      const main = app.querySelector('main');
+      while (main.firstChild && main.firstChild !== canvasPane) main.firstChild.remove();
+      canvasPane.insertAdjacentHTML('beforebegin', header() + banners());
+    }
+    canvas.update({ view, data, now: nowMs(), ready: isDemo || status === 'ready', demo: isDemo });
   } else {
     if (editorPane.isConnected) editor.reset();
-    app.innerHTML = `${workerId ? workerSidebar() : sidebar()}<main>${workerId && view.nodes.has(workerId) ? '' : header()}${browserPreview ? `<div class="preview-banner" role="status"><span>${t('浏览器预览 · 当前为示例数据，可切换会话、展开子任务查看')}</span><button data-action="settings">${t('连接真实记录 ↗')}</button></div>` : isDemo ? `<div class="preview-banner demo-banner" role="status"><span>${t('演示空间 · 示例数据，不连接真实 Agent，也不改动你的记录')}</span><button data-action="exit-demo">${t('退出演示，回到我的记录')}</button></div>` : ''}${status !== 'ready' ? `<div class="connection-banner ${status === 'error' ? 'error' : ''}" role="status">${escape(status === 'error' ? t(error) : t('正在读取本地记录…'))}<button data-action="reconnect">${t('重新连接')}</button></div>` : ''}${workerId && view.nodes.has(workerId) ? workerPage(view.nodes.get(workerId)) : personalPage === 'quota' ? quotaPage(quotaState, assistantSettings.ready, installSection(installState, available, assistantSettings.ready)) : composing ? newSessionPage() : overview ? overviewPage() : current() ? sessionPage(current()) : emptyPage()}</main>`;
+    app.innerHTML = `${workerId ? workerSidebar() : sidebar()}<main>${workerId && view.nodes.has(workerId) ? '' : header()}${banners()}${workerId && view.nodes.has(workerId) ? workerPage(view.nodes.get(workerId)) : personalPage === 'quota' ? quotaPage(quotaState, assistantSettings.ready, installSection(installState, available, assistantSettings.ready)) : composing ? newSessionPage() : overview ? overviewPage() : current() ? sessionPage(current()) : emptyPage()}</main>`;
   }
   const pane = document.querySelector('.conversation-scroll'); if (pane) pane.scrollTop = assistant && returning && assistantScroll.has(page) ? assistantScroll.get(page) : scroll;
   const dock = document.querySelector('.dock-body'); if (dock) dock.scrollTop = dockScroll;

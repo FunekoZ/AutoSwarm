@@ -394,9 +394,9 @@ test('quotaPage collapses unconfigured zero-usage platforms, shows monthly only 
   assert.match(enHtml, /not zero/);
 });
 
-test('every t() Chinese key used by dispatch and quota renderer modules has an English translation', () => {
+test('every t() Chinese key used by dispatch, quota and canvas renderer modules has an English translation', () => {
   setLanguage('en');
-  const files = ['personal.mjs', 'dispatch-editor.mjs', 'dispatch-picker.mjs'];
+  const files = ['personal.mjs', 'dispatch-editor.mjs', 'dispatch-picker.mjs', 'canvas.mjs'];
   const missing = [];
   for (const name of files) {
     const src = fs.readFileSync(path.join(desktopDir, 'renderer', name), 'utf8');

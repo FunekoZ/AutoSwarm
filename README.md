@@ -33,6 +33,12 @@ The lead can also transfer work before it runs out. In Desk, open **Subagent set
 
 Foreground `run --role` calls follow handoffs directly. For background calls, the parent checks for handoffs when it runs `wait`. Automatic handoff starts only when the CLI returns an explicit, native quota stop for the current turn—generic HTTP 429 errors and plain error text do not count, and not every CLI provides this signal. If instructions changed or permissions cannot be preserved, the lead must review progress first. Use `--no-auto-handoff` to disable automatic handoffs for a task.
 
+## See every task on the canvas
+
+**Canvas** on Desk's **Assistant** page draws conversations and their subtasks on one map, from left to right by start time. Lines show who assigned what and which task took over from another. Zoom, drag cards, filter by time, and click a card for its prompt and reply. [How to use the canvas](desktop/README.md#task-canvas)
+
+![Three sample conversations: finished feedback sorting, a comparison view with a quota handoff, and eight page checks sharing one card](docs/assets/personal/canvas-en.png)
+
 ## Manage dispatch in Desk
 
 Open **Subagent settings** in the sidebar to customize roles, choose models, edit “Ask me first” rules and preview assignments. The **Quota and usage** page above it shows subscription balances and seven days of local token usage. Choose **Quota limits** there to adjust when automatic assignment stops.

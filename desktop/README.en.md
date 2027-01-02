@@ -1,6 +1,6 @@
 **Original project [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm)** · [Original Desk guide](https://github.com/HKUDS/AutoSwarm/blob/main/desktop/README.md) · [Build from source](https://github.com/HKUDS/AutoSwarm/blob/main/desktop/README.md#getting-started)
 
-# AutoSwarm · FunekoZ
+# AutoSwarm Roster
 
 [简体中文](README.md) · [Back to the overview](../README.en.md)
 

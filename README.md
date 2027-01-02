@@ -1,6 +1,6 @@
 **原项目 [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm)** · [原版介绍与用法](https://github.com/HKUDS/AutoSwarm/blob/main/README.zh-CN.md) · [安装指南](https://github.com/HKUDS/AutoSwarm/blob/main/README.zh-CN.md#安装)
 
-# AutoSwarm · FunekoZ
+# AutoSwarm Roster
 
 [English](README.en.md)
 

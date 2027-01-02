@@ -1,6 +1,6 @@
 **原项目 [HKUDS/AutoSwarm](https://github.com/HKUDS/AutoSwarm)** · [原版 Desk 指南](https://github.com/HKUDS/AutoSwarm/blob/main/desktop/README.zh-CN.md) · [从源码运行](https://github.com/HKUDS/AutoSwarm/blob/main/desktop/README.zh-CN.md#开始使用)
 
-# AutoSwarm · FunekoZ
+# AutoSwarm Roster
 
 [English](README.en.md) · [返回首页](../README.md)
 

@@ -10,7 +10,7 @@
 
 保存规则后，下次派发同类任务时，主智能体会按角色选用你指定的模型。内置角色包含**主智能体**、**常规任务**、**前端文档**和**机械工作**四个角色。你也可以给同一角色配置备用模型，在首选模型额度不足时接手。
 
-![常规任务默认未勾选、候选模型为空的初始状态](docs/assets/personal/roles-zh.png)
+![常规任务默认未勾选、候选模型为空的初始状态](docs/assets/FunekoZ/roles-zh.png)
 
 默认只启用**主智能体**，唯一候选是「与主智能体相同」。其余三个角色都不勾选，候选列表为空。点「添加候选」选好模型，再勾选角色并保存。使用外部工具前，先在[派发配置](desktop/README.zh-CN.md#接入自己的订阅)中启用它。
 
@@ -29,7 +29,7 @@
 
 主智能体也可以提前交接。在 Desk 的「子智能体配置」里选「主智能体」，就能设置接近额度停派线时由它**自行决定**、**每次问我**，或**不转移**。[查看交接设置](desktop/README.zh-CN.md#主智能体交接)
 
-![演示任务中，Codex 已检查导航和按钮，Antigravity 接续检查窄屏表单](docs/assets/personal/handoff-zh.png)
+![演示任务中，Codex 已检查导航和按钮，Antigravity 接续检查窄屏表单](docs/assets/FunekoZ/handoff-zh.png)
 
 用 `run --role` 派发时，前台会跟进接续，后台在主智能体用 `wait` 收取结果时处理。只有工具返回本轮明确的原生断额信号时才会自动接续——泛 429 和普通报错文字不算，且并非所有 CLI 都会返回此信号。指令变化或权限无法保留时，由主智能体先核对断点。加 `--no-auto-handoff` 可关闭本次自动接续。
 
@@ -37,21 +37,21 @@
 
 Desk「私人助理」页的「画布」把会话和子任务画在一张图上，按开始时间从左到右排列，连线标出谁派了谁、谁接续了谁。可以缩放、拖动卡片、按时间筛选，点开卡片看任务说明和回复。[画布的操作方法](desktop/README.zh-CN.md#任务画布)
 
-![示例数据中的三个会话：已完成的反馈整理、带断额接续的对比功能，以及合成一组的八个页面检查](docs/assets/personal/canvas-zh.png)
+![示例数据中的三个会话：已完成的反馈整理、带断额接续的对比功能，以及合成一组的八个页面检查](docs/assets/FunekoZ/canvas-zh.png)
 
 ## 在 Desk 里管理派发
 
 左侧栏的「子智能体配置」可以自定义角色、选择模型、设置「先问我」规则和预览派发。它上方的「额度与用量」可以查看订阅余额、近七天本机 Token 用量，并调整各平台的额度停派线。
 
-![使用示例数据展示订阅额度和近七天本机用量](docs/assets/personal/quota-zh.png)
+![使用示例数据展示订阅额度和近七天本机用量](docs/assets/FunekoZ/quota-zh.png)
 
 「额度与用量」页面底部列出未安装或未配置的平台。上游支持的 14 个 CLI 都可以在这里一键安装，运行的是各厂商的官方命令。
 
-![额度与用量页面中的「未安装或未配置的平台」列表，使用示例数据展示未安装、正在安装、安装完成和已安装未配置状态](docs/assets/personal/install-zh.png)
+![额度与用量页面中的「未安装或未配置的平台」列表，使用示例数据展示未安装、正在安装、安装完成和已安装未配置状态](docs/assets/FunekoZ/install-zh.png)
 
 [查看新增界面和配置方法](desktop/README.zh-CN.md) · [角色配置示例](docs/examples/dispatch.json)
 
-以上功能随本仓库的 `personal` 分支源码提供。按上游指南安装时，请使用本仓库地址 `https://github.com/FunekoZ/AutoSwarm.git`。
+以上功能随本仓库的 `FunekoZ` 分支源码提供。按上游指南安装时，请使用本仓库地址 `https://github.com/FunekoZ/AutoSwarm.git`。
 
 <!-- contributors:start -->
 <!-- contributors:end -->

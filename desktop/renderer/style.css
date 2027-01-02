@@ -1281,7 +1281,7 @@ button.meta-chip:hover { background: var(--fill-strong); color: var(--text); }
 @media (min-width: 980px) {
   .worker-row.with-handoff { grid-template-columns: 30px minmax(0, 1.1fr) minmax(0, 1.25fr) minmax(0, 1fr) 54px 18px; }
 }
-.personal-link .ui-icon { color: var(--accent-text); width: 18px; height: 18px; }
+.funekoz-link .ui-icon { color: var(--accent-text); width: 18px; height: 18px; }
 .q-page { margin: 0 auto; width: min(100%, 1100px); padding: 4px clamp(14px, 3vw, 42px) 44px; }
 .q-actions, .dp-between, .dp-foot, .q-link > div { display: flex; align-items: center; gap: 10px; }
 .q-actions { margin: 0 0 16px; flex-wrap: wrap; }

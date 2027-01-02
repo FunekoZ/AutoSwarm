@@ -2,7 +2,7 @@ import { t, language } from './i18n.mjs';
 import { bindOrdering, grip, moveRow } from './dispatch-order.mjs';
 import { bindModelPicker, combo } from './dispatch-picker.mjs';
 import { icon } from './icons.mjs';
-import { escape as h, pools, tools, reason } from './personal.mjs';
+import { escape as h, pools, tools, reason } from './funekoz.mjs';
 
 const tabs = { roles:'角色与模型', ask:'先问我', preview:'派发预览' };
 const LEGACY_FAMILY_TOOLS = new Set(['codex', 'agy', 'claude']);

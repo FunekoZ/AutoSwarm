@@ -7,7 +7,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { execFileSync } = require('node:child_process');
 const { python, until } = require('../tests/helpers.cjs');
 const desktop = path.resolve(__dirname, '..');
-const output = path.resolve(desktop, '../docs/assets/personal');
+const output = path.resolve(desktop, '../docs/assets/FunekoZ');
 const interpreter = JSON.parse(execFileSync(python, ['-I', '-c', 'import json, sys; print(json.dumps(sys.executable))'],
   {encoding: 'utf8', windowsHide: true}));
 

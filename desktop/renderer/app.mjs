@@ -1,7 +1,7 @@
 import { marked } from '../node_modules/marked/lib/marked.esm.js';
 import DOMPurify from '../node_modules/dompurify/dist/purify.es.mjs';
 import { project, providers, labels, count, taskTitle, logoFile } from './model.mjs';
-import { escape, quotaPage, handoffStatus, handoffDetails } from './personal.mjs';
+import { escape, quotaPage, handoffStatus, handoffDetails } from './funekoz.mjs';
 import { installSection, captureInstallView, restoreInstallView, patchInstallOutput } from './install.mjs';
 import { createEditor } from './dispatch-editor.mjs';
 import { createCanvas } from './canvas.mjs';
@@ -36,7 +36,7 @@ const settings = document.querySelector('#settings');
 const detail = document.querySelector('#detail');
 let data = { calls: {}, agents: {}, requests: {}, messages: {}, warnings: [] }, view = project(data);
 let selected = null, overview = true, expanded = new Set(), search = '', collapsed = false, assistantDockClosed = false;
-let personalPage = null, quotaState = {}, quotaEpoch = 0, installState = {}, installEpoch = 0, openedOnce = false;
+let funekozPage = null, quotaState = {}, quotaEpoch = 0, installState = {}, installEpoch = 0, openedOnce = false;
 const editorPane = document.createElement('section');
 editorPane.id = 'dispatch-editor';
 editorPane.setAttribute('aria-labelledby','subagents-title');
@@ -50,7 +50,7 @@ const canvas = createCanvas(canvasPane, {
 });
 const limitsEditor = createEditor(document.querySelector('#quota-limits'), { limitsOnly:true, onSave() {
   quotaState = {}; quotaEpoch++;
-  if (personalPage === 'quota') loadQuota();
+  if (funekozPage === 'quota') loadQuota();
 }});
 function openEditor(target) {
   const home = data.home;
@@ -67,7 +67,7 @@ async function loadQuota() {
   } catch (failure) {
     if (epoch === quotaEpoch) quotaState = {report:quotaState.report, error:failure.message};
   }
-  if (epoch === quotaEpoch && personalPage === 'quota') render();
+  if (epoch === quotaEpoch && funekozPage === 'quota') render();
 }
 async function loadInstallers(refresh = false) {
   if (installState.loading || isDemo || browserPreview || !assistantSettings.ready || !desk.installers) return;
@@ -80,7 +80,7 @@ async function loadInstallers(refresh = false) {
   } catch (failure) {
     if (epoch === installEpoch) installState = { ...installState, loading: false, refreshing: false, error: failure.message };
   }
-  if (epoch === installEpoch && personalPage === 'quota') render();
+  if (epoch === installEpoch && funekozPage === 'quota') render();
 }
 const dockState = new Map();
 // The replacement represents the task in the dock. Keep both calls in
@@ -214,7 +214,7 @@ const tabKey = () => overview ? 'assistant' : selected;
 // Which page render shows, and where the user scrolled the private assistant's pages (absent: at the latest message).
 let shownPage = '';
 const assistantScroll = new Map();
-const pageOf = () => personalPage || (workerId && view.nodes.has(workerId) ? 'worker:' + workerId : composing ? 'new' : overview ? `assistant:${view.assistant?.id}:${tabOf()}` : 'session:' + selected);
+const pageOf = () => funekozPage || (workerId && view.nodes.has(workerId) ? 'worker:' + workerId : composing ? 'new' : overview ? `assistant:${view.assistant?.id}:${tabOf()}` : 'session:' + selected);
 const assistantChat = page => /^assistant:.*:chat$/.test(page);
 const tabOf = () => tabs.get(tabKey()) || 'chat';
 const tabBar = () => `<div class="page-tabs" role="tablist" aria-label="${t('视图')}">${[['chat', '对话'], ['trace', '轨迹'], ...(overview ? [['canvas', '画布']] : [])].map(([key, label]) => `<button type="button" role="tab" class="page-tab ${tabOf() === key ? 'is-active' : ''}" aria-selected="${tabOf() === key}" data-tab="${key}">${t(label)}</button>`).join('')}</div>`;
@@ -510,7 +510,7 @@ function render(follow = false) {
   const questionFocus = document.activeElement?.closest?.('.native-question-form');
   const focusedAnswer = questionFocus ? { key: questionFocus.dataset.questionCall + '/' + questionFocus.dataset.questionId, name: document.activeElement.name, value: document.activeElement.value, caret: document.activeElement.selectionStart } : null;
   const oldPane = document.querySelector('.conversation-scroll');
-  const stick = !personalPage && follow && oldPane && oldPane.scrollHeight - oldPane.scrollTop - oldPane.clientHeight < 40;
+  const stick = !funekozPage && follow && oldPane && oldPane.scrollHeight - oldPane.scrollTop - oldPane.clientHeight < 40;
   // The private assistant reads like a chat (issue #86): at its latest message unless the user scrolled away,
   // and where the user left it when they come back.
   const page = pageOf(), assistant = assistantChat(page), returning = page !== shownPage;
@@ -527,12 +527,12 @@ function render(follow = false) {
   const focusedWorkspaceFilter = document.activeElement?.dataset?.workspaceProvider;
   const openDetails = [...app.querySelectorAll('details[open]')].map(el => el.dataset.key);
   const closedDetails = new Set([...app.querySelectorAll('details:not([open])')].map(el => el.dataset.key).filter(Boolean));
-  const installView = personalPage === 'quota' ? captureInstallView(app) : null;
+  const installView = funekozPage === 'quota' ? captureInstallView(app) : null;
   copies.clear(); copySeq = 0;
   app.classList.toggle('collapsed', collapsed);
   app.classList.toggle('worker-page', !!workerId);
   const banners = () => `${browserPreview ? `<div class="preview-banner" role="status"><span>${t('浏览器预览 · 当前为示例数据，可切换会话、展开子任务查看')}</span><button data-action="settings">${t('连接真实记录 ↗')}</button></div>` : isDemo ? `<div class="preview-banner demo-banner" role="status"><span>${t('演示空间 · 示例数据，不连接真实 Agent，也不改动你的记录')}</span><button data-action="exit-demo">${t('退出演示，回到我的记录')}</button></div>` : ''}${status !== 'ready' ? `<div class="connection-banner ${status === 'error' ? 'error' : ''}" role="status">${escape(status === 'error' ? t(error) : t('正在读取本地记录…'))}<button data-action="reconnect">${t('重新连接')}</button></div>` : ''}`;
-  if (personalPage === 'subagents') {
+  if (funekozPage === 'subagents') {
     // The sidebar receives live task updates. Keep the editor mounted so these
     // updates never steal focus or interrupt an in-progress edit.
     if (!editorPane.isConnected) {
@@ -544,7 +544,7 @@ function render(follow = false) {
       app.querySelector('main > .page-header').outerHTML = header();
       editor.syncLanguage();
     }
-  } else if (!personalPage && !(workerId && view.nodes.has(workerId)) && !composing && overview && tabOf() === 'canvas') {
+  } else if (!funekozPage && !(workerId && view.nodes.has(workerId)) && !composing && overview && tabOf() === 'canvas') {
     if (editorPane.isConnected) editor.reset();
     if (!canvasPane.isConnected) {
       app.innerHTML = `${sidebar()}<main>${header()}${banners()}</main>`;
@@ -558,7 +558,7 @@ function render(follow = false) {
     canvas.update({ view, data, now: nowMs(), ready: isDemo || status === 'ready', demo: isDemo });
   } else {
     if (editorPane.isConnected) editor.reset();
-    app.innerHTML = `${workerId ? workerSidebar() : sidebar()}<main>${workerId && view.nodes.has(workerId) ? '' : header()}${banners()}${workerId && view.nodes.has(workerId) ? workerPage(view.nodes.get(workerId)) : personalPage === 'quota' ? quotaPage(quotaState, assistantSettings.ready, info => installSection(installState, available, assistantSettings.ready, info)) : composing ? newSessionPage() : overview ? overviewPage() : current() ? sessionPage(current()) : emptyPage()}</main>`;
+    app.innerHTML = `${workerId ? workerSidebar() : sidebar()}<main>${workerId && view.nodes.has(workerId) ? '' : header()}${banners()}${workerId && view.nodes.has(workerId) ? workerPage(view.nodes.get(workerId)) : funekozPage === 'quota' ? quotaPage(quotaState, assistantSettings.ready, info => installSection(installState, available, assistantSettings.ready, info)) : composing ? newSessionPage() : overview ? overviewPage() : current() ? sessionPage(current()) : emptyPage()}</main>`;
   }
   const pane = document.querySelector('.conversation-scroll'); if (pane) pane.scrollTop = assistant && returning && assistantScroll.has(page) ? assistantScroll.get(page) : scroll;
   const dock = document.querySelector('.dock-body'); if (dock) dock.scrollTop = dockScroll;
@@ -604,7 +604,7 @@ function sidebar() {
   if (workspaceProvider && !sourceProviders.includes(workspaceProvider)) sourceProviders.push(workspaceProvider);
   const filterMenu = openMenu === 'workspace-filter' ? `<div class="menu-pop workspace-filter-menu" role="menu" aria-label="${t('按 Agent 筛选')}"><div class="menu-label">${t('按 Agent 筛选')}</div>${menuItem('data-workspace-provider=""', icon('layers'), t('所有 Agent'), '', !workspaceProvider)}<div class="menu-divider"></div><div class="menu-scroll">${sourceProviders.map(p => menuItem(`data-workspace-provider="${escape(p)}"`, logo(p, ''), providers[p] || p, '', workspaceProvider === p)).join('')}</div></div>` : '';
   function item(s) {
-    const on = !personalPage && selected === s.id && !overview && !composing, asks = s.members.reduce((n, node) => n + node.requests.filter(r => r.needsUser).length, 0);
+    const on = !funekozPage && selected === s.id && !overview && !composing, asks = s.members.reduce((n, node) => n + node.requests.filter(r => r.needsUser).length, 0);
     const state = asks ? `<span class="session-state is-waiting">${t('{count} 等你', { count: asks })}</span>` : !s.done ? `<span class="session-state is-running" title="${t('进行中')}"><i></i></span>` : `<time>${escape(relTime(s.updated))}</time>`;
     return `<button class="session-item ${s.done ? 'is-done' : ''} ${on ? 'active' : ''}" data-session="${escape(s.id)}" title="${escape(s.name)}" ${on ? 'aria-current="page"' : ''}><span class="session-line">${logo(s.provider)}<strong>${escape(s.name)}</strong>${state}</span></button>`;
   }
@@ -623,7 +623,7 @@ function sidebar() {
   return `<aside><button class="new-session ${composing ? 'active' : ''}" data-action="new-session" title="${t('新会话：选主 Agent、模型和工作目录')}">${icon('plus-circle')}<span class="sidebar-text">${t('新会话')}</span></button>
     <button class="assistant-link ${overview && !composing ? 'active' : ''}" data-action="overview" title="${t('私人助理')}">${brand(18)}<span class="sidebar-text"><strong>${t('私人助理')}</strong></span>${waiting ? `<span class="count-tag sidebar-text" title="${t('{count} 件等你决定', { count: waiting })}">${t('{count} 等你', { count: waiting })}</span><i class="attention-dot" aria-hidden="true"></i>` : ''}</button>
     ${browserPreview || isDemo ? '' : [['quota','额度与用量','usage'],['subagents','子智能体配置','subagents']].map(([id,label,symbol])=>
-      `<button class="assistant-link personal-link ${personalPage===id?'active':''}" data-action="${id}" title="${t(label)}" aria-label="${t(label)}" ${personalPage===id?'aria-current="page"':''}>${icon(symbol)}<span class="sidebar-text"><strong>${t(label)}</strong></span></button>`
+      `<button class="assistant-link funekoz-link ${funekozPage===id?'active':''}" data-action="${id}" title="${t(label)}" aria-label="${t(label)}" ${funekozPage===id?'aria-current="page"':''}>${icon(symbol)}<span class="sidebar-text"><strong>${t(label)}</strong></span></button>`
     ).join('')}
     <div class="nav-label"><span>${t('工作区')}</span><button class="nav-icon" data-action="search" title="${t('查找项目或会话')}" aria-label="${t('查找项目或会话')}" aria-expanded="${searchOpen || !!search}">${icon('search')}</button><div class="menu-anchor"><button class="nav-icon" data-menu="workspace-filter" title="${t('按 Agent 筛选')}${workspaceProvider ? ' · ' + escape(providers[workspaceProvider] || workspaceProvider) : ''}" aria-label="${t('按 Agent 筛选')}" aria-haspopup="menu" aria-expanded="${openMenu === 'workspace-filter'}" aria-pressed="${!!workspaceProvider}">${icon('filter')}</button>${filterMenu}</div><button class="nav-icon" data-action="refresh-workspaces" title="${t('刷新项目')}" aria-label="${t('刷新项目')}" ${workspaceLoading || isDemo || browserPreview ? 'disabled' : ''}>${icon('reload')}</button><button class="nav-icon" data-action="new-session" title="${t('新会话')}" aria-label="${t('新会话')}">${icon('plus')}</button></div>
     ${searchOpen || search ? `<div class="search-box"><span class="search-glyph">${icon('search')}</span><input id="search" placeholder="${t('查找项目或会话')}" aria-label="${t('查找项目或会话')}" value="${escape(search)}"></div>` : ''}
@@ -638,8 +638,8 @@ function headerControls() {
   return `<div class="header-right">${isDemo && !browserPreview ? `<button class="demo-badge" data-action="exit-demo" title="${t('退出演示，回到你的记录')}">${t('演示')} · ${t('退出')}</button>` : ''}${panel}<button class="icon-button theme-toggle" data-action="theme" title="${isDark() ? t('切换到浅色') : t('切换到深色')}" aria-label="${isDark() ? t('切换到浅色') : t('切换到深色')}">${icon(isDark() ? 'sun' : 'moon')}</button></div>`;
 }
 function header() {
-  if (personalPage) {
-    const title = personalPage === 'subagents' ? `<h1 id="subagents-title">${t('子智能体配置')}</h1>` : `<h1>${t('额度与用量')}</h1>`;
+  if (funekozPage) {
+    const title = funekozPage === 'subagents' ? `<h1 id="subagents-title">${t('子智能体配置')}</h1>` : `<h1>${t('额度与用量')}</h1>`;
     return `<div class="page-header"><div class="page-heading">${title}</div>${headerControls()}</div>`;
   }
   if (composing) return `<div class="page-header is-blank"><div class="page-heading"></div>${headerControls()}</div>`;
@@ -1101,7 +1101,7 @@ document.addEventListener('click', async event => {
   try {
     const leavingEditor = button.dataset.session || button.dataset.newWorkspace !== undefined ||
       ['overview','quota','new-session','choose-home','choose-python','demo','reconnect'].includes(button.dataset.action);
-    if (personalPage === 'subagents' && leavingEditor && !editor.canLeave()) return;
+    if (funekozPage === 'subagents' && leavingEditor && !editor.canLeave()) return;
     if (button.dataset.history) { await pageStream(button); return; }
     if (button.dataset.tab) { tabs.set(tabKey(), button.dataset.tab); render(); if (!assistantChat(shownPage)) document.querySelector('.conversation-scroll')?.scrollTo(0, 0); return; }
     if (button.dataset.trace) {
@@ -1189,7 +1189,7 @@ document.addEventListener('click', async event => {
     if (button.dataset.assistantSwitch) { if (!isDemo && button.getAttribute('aria-current') !== 'true') await switchAssistant(button.dataset.assistantSwitch); return; }
     if (button.dataset.workspaceToggle !== undefined) { const w = button.dataset.workspaceToggle, now = button.getAttribute('aria-expanded') === 'true'; workspaceOpen.set(w, !now); render(true); return; }
     if (button.dataset.newWorkspace !== undefined) {
-      personalPage = null; sessionDraft.workspace = button.dataset.newWorkspace;
+      funekozPage = null; sessionDraft.workspace = button.dataset.newWorkspace;
       workerId = null; overview = false; composing = true; sessionError = ''; openMenu = null;
       wantSkill(draftValue('provider') || 'claude-code'); render(); document.querySelector('#session-input')?.focus(); return;
     }
@@ -1225,7 +1225,7 @@ document.addEventListener('click', async event => {
     if (button.dataset.focusRequest) { document.getElementById(button.dataset.focusRequest)?.scrollIntoView({behavior:'smooth',block:'center'}); return; }
     if (button.dataset.window) return desk.window(button.dataset.window);
     if (button.dataset.close) return document.getElementById(button.dataset.close).close();
-    if (button.dataset.session) { personalPage = null; selected = button.dataset.session; overview = false; composing = false; workerId = null; expanded.clear(); render(); document.querySelector('.conversation-scroll').scrollTop = 0; return; }
+    if (button.dataset.session) { funekozPage = null; selected = button.dataset.session; overview = false; composing = false; workerId = null; expanded.clear(); render(); document.querySelector('.conversation-scroll').scrollTop = 0; return; }
     if (button.dataset.worker) { const id = button.dataset.worker; expanded.has(id) ? expanded.delete(id) : expanded.add(id); render(); return; }
     if (button.dataset.detail) { workerId = button.dataset.detail; render(); document.querySelector('.conversation-scroll').scrollTop=0; return; }
     if (button.dataset.chatWorker) { workerId=button.dataset.chatWorker; render(); document.querySelector('#chat-input')?.focus(); return; }
@@ -1242,7 +1242,7 @@ document.addEventListener('click', async event => {
       case 'assignment': { const card=document.querySelector('details.assignment-card'); if(card)card.open=true; document.querySelector('#assignment')?.scrollIntoView({block:'start',behavior:'smooth'}); break; }
       case 'worker-back': workerId = null; render(); break;
       case 'quota':
-        personalPage = 'quota'; workerId = null; overview = false; composing = false; openMenu = null;
+        funekozPage = 'quota'; workerId = null; overview = false; composing = false; openMenu = null;
         render(); loadQuota(); loadInstallers(); break;
       case 'quota-refresh': loadQuota(); break;
       case 'quota-installs': {
@@ -1252,17 +1252,17 @@ document.addEventListener('click', async event => {
       case 'installs-refresh': loadInstallers(true); break;
       case 'subagents':
         if (isDemo || browserPreview || !assistantSettings.ready) { showToast(t('请先连接本地记录目录')); break; }
-        personalPage = 'subagents'; workerId = null; overview = false; composing = false; openMenu = null;
+        funekozPage = 'subagents'; workerId = null; overview = false; composing = false; openMenu = null;
         render(); break;
       case 'quota-limits':
-        if (personalPage === 'quota' && !isDemo && assistantSettings.ready) openEditor(limitsEditor);
+        if (funekozPage === 'quota' && !isDemo && assistantSettings.ready) openEditor(limitsEditor);
         break;
-      case 'overview': personalPage = null; workerId = null; overview = true; composing = false; render(); break;
+      case 'overview': funekozPage = null; workerId = null; overview = true; composing = false; render(); break;
       case 'sidebar': collapsed = !collapsed; render(); break;
       case 'theme': await chooseTheme(isDark() ? 'light' : 'dark'); break;
       case 'preview': preview.toggle(); break;
       case 'search': searchOpen = !searchOpen || !!search; render(); document.querySelector('#search')?.focus(); break;
-      case 'new-session': personalPage = null; workerId = null; overview = false; composing = true; sessionError = ''; openMenu = null; wantSkill(draftValue('provider') || 'claude-code'); render(); document.querySelector('#session-input')?.focus(); break;
+      case 'new-session': funekozPage = null; workerId = null; overview = false; composing = true; sessionError = ''; openMenu = null; wantSkill(draftValue('provider') || 'claude-code'); render(); document.querySelector('#session-input')?.focus(); break;
       case 'session-workspace': {
         if (isDemo || !desk.sessionWorkspace) { showToast(t('演示中不能选择目录；连接本地记录后即可新建会话。')); break; }
         const chosen = await desk.sessionWorkspace();
@@ -1327,7 +1327,7 @@ for (const modal of [settings, detail]) modal.addEventListener('click', event =>
 function openPending() {
   if (!pendingSession || !view.sessions.some(s => s.id === pendingSession)) return;
   // A background start may finish after the user moved to settings.
-  if (personalPage) { pendingSession = null; return; }
+  if (funekozPage) { pendingSession = null; return; }
   selected = pendingSession; pendingSession = null; composing = false; overview = false; workerId = null; expanded.clear();
 }
 function receive(frame) {
@@ -1365,22 +1365,22 @@ function receive(frame) {
     if (!view.sessions.some(s => s.id === selected)) selected = view.sessions[0]?.id;
   } else { status = frame.event; error = frame.message || ''; }
   if (changedHome || frame.event === 'connecting') {
-    personalPage = null; quotaEpoch++; quotaState = {}; installEpoch++; installState = {}; editor.reset(); limitsEditor.reset();
-  } else if (personalPage === 'quota' && !priorAssistantSettings.ready && assistantSettings.ready) { loadQuota(); loadInstallers(); }
+    funekozPage = null; quotaEpoch++; quotaState = {}; installEpoch++; installState = {}; editor.reset(); limitsEditor.reset();
+  } else if (funekozPage === 'quota' && !priorAssistantSettings.ready && assistantSettings.ready) { loadQuota(); loadInstallers(); }
   if (changedHome) { const pane=document.querySelector('.conversation-scroll'); if(pane)pane.scrollTop=0; }
   if (changedHome) { workspaceProvider = ''; pickerQuery = ''; sidebarExpansions = pickerExpansions = 0; }
   if (!openedOnce && frame.event === 'snapshot') {
     openedOnce = true;
-    if (frame.startQuota && !isDemo) { personalPage='quota'; overview=false; loadQuota(); loadInstallers(); }
+    if (frame.startQuota && !isDemo) { funekozPage='quota'; overview=false; loadQuota(); loadInstallers(); }
   }
   render(!changedHome);
   if (changedHome || (!priorAssistantSettings.ready && assistantSettings.ready)) readWorkspaces();
   if (settings.open && (changedHome || priorAssistantSettings.workspace !== assistantSettings.workspace || priorAssistantSettings.ready !== assistantSettings.ready || priorAssistantSettings.binding?.controller_id !== assistantSettings.binding?.controller_id || priorAssistantSettings.binding?.assistant_agent_id !== assistantSettings.binding?.assistant_agent_id)) renderSettings();
 }
 function navigate(target = {}) {
-  if ((personalPage === 'subagents' && !editor.canLeave()) || !limitsEditor.canLeave()) return;
+  if ((funekozPage === 'subagents' && !editor.canLeave()) || !limitsEditor.canLeave()) return;
   limitsEditor.reset();
-  personalPage = null;
+  funekozPage = null;
   if (settings.open) settings.close();
   if (detail.open) detail.close();
   workerId = null;
@@ -1402,7 +1402,7 @@ async function start() {
   desk.onCatalog?.(({ provider, value }) => takeCatalog(provider, value));
   desk.onInstalls?.(states => {
     installState = { ...installState, states: states || {} };
-    if (personalPage === 'quota' && !patchInstallOutput(app, installState)) render();
+    if (funekozPage === 'quota' && !patchInstallOutput(app, installState)) render();
   });
   render();
   try { receive(await desk.initial()); }
@@ -1495,7 +1495,7 @@ function readNative(key, version) {
   });
 }
 function ensureStreams() {
-  if (personalPage) return;
+  if (funekozPage) return;
   if (status !== 'ready') return;
   const nodes = overview ? [view.assistant] : workerId ? [view.nodes.get(workerId)] : current() ? [current(), ...current().members.filter(n => expanded.has(n.id) || tabOf() === 'trace')] : [];
   for (const node of nodes) {

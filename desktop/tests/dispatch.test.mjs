@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import agents from '../renderer/agents.json' with { type: 'json' };
 import EN from '../renderer/locale-en.json' with { type: 'json' };
 import { setLanguage, t } from '../renderer/i18n.mjs';
-import { tools, pools, reason, quotaPage } from '../renderer/personal.mjs';
+import { tools, pools, reason, quotaPage } from '../renderer/funekoz.mjs';
 import { installSection } from '../renderer/install.mjs';
 import { choices } from '../renderer/dispatch-picker.mjs';
 import { effortDisabled, applyModelField, resetLimitsDefaults, models, limitsPane, previewPane,
@@ -460,7 +460,7 @@ test('quotaPage omits collapsible inactive bars, shows monthly only when present
 
 test('every t() Chinese key used by dispatch, quota, install and canvas renderer modules has an English translation', () => {
   setLanguage('en');
-  const files = ['personal.mjs', 'install.mjs', 'dispatch-editor.mjs', 'dispatch-picker.mjs', 'canvas.mjs'];
+  const files = ['funekoz.mjs', 'install.mjs', 'dispatch-editor.mjs', 'dispatch-picker.mjs', 'canvas.mjs'];
   const missing = [];
   for (const name of files) {
     const src = fs.readFileSync(path.join(desktopDir, 'renderer', name), 'utf8');

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
 const { python, until } = require('./helpers.cjs');
 const desktop = path.resolve(__dirname, '..');
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-personal-'));
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-funekoz-'));
 const home = path.join(scratch, 'records'), config = path.join(home, 'config.json');
 const readConfig = () => JSON.parse(fs.readFileSync(config,'utf8'));
 fs.mkdirSync(home);
@@ -210,7 +210,7 @@ let app;
     console.log('Desk dispatch checks passed: quota, editor, role preview, saved config, checkpoint and demo isolation');
   } finally {
     if(app) await app.close();
-    if (path.dirname(scratch)===os.tmpdir() && path.basename(scratch).startsWith('desk-personal-')) {
+    if (path.dirname(scratch)===os.tmpdir() && path.basename(scratch).startsWith('desk-funekoz-')) {
       fs.rmSync(scratch,{recursive:true,force:true,maxRetries:4,retryDelay:200});
     }
   }

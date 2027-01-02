@@ -1,6 +1,6 @@
 import { icon } from './icons.mjs';
 import { t } from './i18n.mjs';
-import { escape as h } from './personal.mjs';
+import { escape as h } from './funekoz.mjs';
 
 const natural = new Intl.Collator('en', { numeric:true, sensitivity:'base' });
 const fold = value => (value || '').toLowerCase();

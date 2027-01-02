@@ -1,7 +1,7 @@
 import { icon } from './icons.mjs';
 import { t } from './i18n.mjs';
 import { providers, logoFile } from './model.mjs';
-import { escape } from './personal.mjs';
+import { escape } from './funekoz.mjs';
 
 const NODE_DOWNLOAD_URL = 'https://nodejs.org/en/download';
 const HTTP_URL = /^https?:\/\//i;

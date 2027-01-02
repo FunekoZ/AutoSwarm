@@ -10,7 +10,7 @@ Define custom roles for your subagents and assign a model to each role. For exam
 
 Save the rules once and the lead can use your chosen model for future tasks of the same kind. Built-in roles cover **Lead**, **Routine tasks**, **Frontend & docs** and **Mechanical tasks**, and you can give any role backup models to use when the first choice runs low on quota.
 
-![Routine tasks role in its default unchecked state with no candidate models yet](docs/assets/personal/roles-en.png)
+![Routine tasks role in its default unchecked state with no candidate models yet](docs/assets/FunekoZ/roles-en.png)
 
 Only **Lead** starts enabled, with **Same as lead** as its sole candidate. The other three roles start unchecked with no candidates. Select **Add candidate**, choose a model, check the role and save. [Enable external providers](desktop/README.md#connect-your-own-subscriptions) before using them.
 
@@ -29,7 +29,7 @@ When a subagent runs out of quota, the next available model checks the files, pl
 
 The lead can also transfer work before it runs out. In Desk, open **Subagent settings** and select the lead. Choose **Let the lead decide**, **Ask me every time** or **Never transfer**. [See lead transfer settings](desktop/README.md#lead-transfer)
 
-![Demo task showing Codex finishing the navigation check and Antigravity taking over the narrow-screen form check](docs/assets/personal/handoff-en.png)
+![Demo task showing Codex finishing the navigation check and Antigravity taking over the narrow-screen form check](docs/assets/FunekoZ/handoff-en.png)
 
 Foreground `run --role` calls follow handoffs directly. For background calls, the parent checks for handoffs when it runs `wait`. Automatic handoff starts only when the CLI returns an explicit, native quota stop for the current turn—generic HTTP 429 errors and plain error text do not count, and not every CLI provides this signal. If instructions changed or permissions cannot be preserved, the lead must review progress first. Use `--no-auto-handoff` to disable automatic handoffs for a task.
 
@@ -37,21 +37,21 @@ Foreground `run --role` calls follow handoffs directly. For background calls, th
 
 **Canvas** on Desk's **Assistant** page draws conversations and their subtasks on one map, from left to right by start time. Lines show who assigned what and which task took over from another. Zoom, drag cards, filter by time, and click a card for its prompt and reply. [How to use the canvas](desktop/README.md#task-canvas)
 
-![Three sample conversations: finished feedback sorting, a comparison view with a quota handoff, and eight page checks sharing one card](docs/assets/personal/canvas-en.png)
+![Three sample conversations: finished feedback sorting, a comparison view with a quota handoff, and eight page checks sharing one card](docs/assets/FunekoZ/canvas-en.png)
 
 ## Manage dispatch in Desk
 
 Open **Subagent settings** in the sidebar to customize roles, choose models, edit “Ask me first” rules and preview assignments. The **Quota and usage** page above it shows subscription balances and seven days of local token usage. Choose **Quota limits** there to adjust when automatic assignment stops.
 
-![Example subscription balances and seven days of sample token usage](docs/assets/personal/quota-en.png)
+![Example subscription balances and seven days of sample token usage](docs/assets/FunekoZ/quota-en.png)
 
 The bottom of **Quota and usage** lists platforms that aren’t installed or configured. Install any of the 14 upstream CLIs there with one click, using each vendor’s official install command.
 
-![Not installed or not configured list on the Quota and usage page showing sample uninstalled, running, newly installed and installed-but-unconfigured CLIs](docs/assets/personal/install-en.png)
+![Not installed or not configured list on the Quota and usage page showing sample uninstalled, running, newly installed and installed-but-unconfigured CLIs](docs/assets/FunekoZ/install-en.png)
 
 [New Desk controls and setup](desktop/README.md) · [Example role configuration](docs/examples/dispatch.json)
 
-These features ship in the source on this repository’s `personal` branch. Use `https://github.com/FunekoZ/AutoSwarm.git` as the clone URL when following the upstream guide.
+These features ship in the source on this repository’s `FunekoZ` branch. Use `https://github.com/FunekoZ/AutoSwarm.git` as the clone URL when following the upstream guide.
 
 <!-- contributors:start -->
 <!-- contributors:end -->

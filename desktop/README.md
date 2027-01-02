@@ -28,7 +28,7 @@ Check a role and save to include it in dispatch. Each enabled role needs at leas
 
 On the roles tab, **Restore defaults** removes custom roles and resets the four built-in roles, including their checkboxes, candidates and instructions. Choose **Save changes** to apply the reset. Restore **Ask me first** and **Quota limits** separately on their own screens.
 
-![Routine tasks role in its default unchecked state with no candidate models yet](../docs/assets/personal/roles-en.png)
+![Routine tasks role in its default unchecked state with no candidate models yet](../docs/assets/FunekoZ/roles-en.png)
 
 ## Lead transfer
 
@@ -38,7 +38,7 @@ Select the lead under **Roles and models**. Choose what happens when the lead ap
 - **Ask me every time** requires the lead to explain progress and name the proposed replacement before you approve. This is the default for existing configurations.
 - **Never transfer** keeps the lead in its session. Workers can still hand off when they run out of quota.
 
-![Lead transfer setting with its default Same as lead candidate](../docs/assets/personal/lead-transfer-en.png)
+![Lead transfer setting with its default Same as lead candidate](../docs/assets/FunekoZ/lead-transfer-en.png)
 
 To transfer work, add a model on another quota pool. Transfers follow the lead’s candidate order and fallback. They skip pools that have already handed off this task and any tools in the same `quota_group`. The new session receives a brief with the remaining work. The original session stays available for results and approvals.
 
@@ -48,11 +48,11 @@ The lead runs `autoswarm lead-transfer` to preview quota and candidates before l
 
 Open **Quota and usage** in the sidebar to compare balances, reset times and average usage rates for the current window. Gemini and Claude appear on separate Antigravity rows, Claude Code has its own entry, and a **Monthly** column appears when an active pool reports a monthly balance. Uninstalled CLIs and installed-but-unconfigured platforms with no local usage appear together in **Not installed or not configured** at the bottom of the page, along with their quota and usage source notes. Only subscription readings determine the remaining balance—seven-day token totals come from local logs and never substitute for subscription quota.
 
-![Example subscription balances and seven days of sample token usage](../docs/assets/personal/quota-en.png)
+![Example subscription balances and seven days of sample token usage](../docs/assets/FunekoZ/quota-en.png)
 
 Select **Quota limits** at the top right. Codex, Antigravity (Gemini / Claude) and Claude Code use `stop_5h` and `stop_weekly`, the 11 newly added CLIs add `stop_monthly`. Every threshold defaults to **1%**, and **0% remaining always stops automatic dispatch** even if a threshold is set to `0`. Automatic assignments stop when any reported window falls below its limit. Monthly balances do not factor into weekly headroom tie-breaking. Saving here updates only the limits.
 
-![Five-hour, weekly and monthly thresholds for each quota pool](../docs/assets/personal/limits-en.png)
+![Five-hour, weekly and monthly thresholds for each quota pool](../docs/assets/FunekoZ/limits-en.png)
 
 ### Local usage sources
 
@@ -79,7 +79,7 @@ The usage table reads local logs and SQLite databases. Incomplete or capped scan
 
 **Canvas** follows **Chat** and **Trace** on the **Assistant** page. It lays out main conversations from left to right by start time, with subtasks to the right of the task that assigned them, so you can see what is running and who assigned what.
 
-![Three sample conversations: finished feedback sorting, a comparison view with a quota handoff, and eight page checks sharing one card](../docs/assets/personal/canvas-en.png)
+![Three sample conversations: finished feedback sorting, a comparison view with a quota handoff, and eight page checks sharing one card](../docs/assets/FunekoZ/canvas-en.png)
 
 - **Filters**: show all or active tasks, over a range from 24 hours to 30 days. Click a date on the ruler to go to that day.
 - **Lines**: same-provider assignments, cross-provider assignments, quota handoffs and agent messages each have their own style. Messages show for the selected task by default.
@@ -91,7 +91,7 @@ The usage table reads local logs and SQLite databases. Incomplete or capped scan
 
 ## Handoff history
 
-Desk groups the original assignment and its replacement in one subtask row. Expand it to inspect the quota stop, plan and file paths or return to the original task. Viewing history never starts a handoff. The landing-page A/B session in demo mode includes a [sample handoff](../docs/assets/personal/handoff-en.png).
+Desk groups the original assignment and its replacement in one subtask row. Expand it to inspect the quota stop, plan and file paths or return to the original task. Viewing history never starts a handoff. The landing-page A/B session in demo mode includes a [sample handoff](../docs/assets/FunekoZ/handoff-en.png).
 
 Replacements must preserve the original permissions. A generic HTTP 429, a retry, cancellation or error text alone cannot trigger a handoff. In the table below, an ACP quota error means the current request returned `-32003` and the agent advertised quota support or supplied corroborating fields such as a pool or meter ID. Some versions never send this signal.
 
@@ -101,7 +101,7 @@ On the **Quota and usage** page, select **Install CLIs** in the top toolbar or s
 
 Each uninstalled CLI shows the exact official command that will run on this computer along with the vendor’s guide. Selecting **Install** runs one command at a time while others wait in queue. Queued or running installs can be cancelled. Desk checks installed CLIs again when an install finishes. Installed but unconfigured platforms show their version and status only and do not participate in automatic dispatch.
 
-![Not installed or not configured list on the Quota and usage page showing sample uninstalled, running, newly installed and installed-but-unconfigured CLIs](../docs/assets/personal/install-en.png)
+![Not installed or not configured list on the Quota and usage page showing sample uninstalled, running, newly installed and installed-but-unconfigured CLIs](../docs/assets/FunekoZ/install-en.png)
 
 - **Node.js** — CodeBuddy (Node.js 18+), DeepSeek Harness (Node.js 24+) and OpenCode on Windows install through `npm`. If the required Node.js version is missing, the page disables installation and links to the Node.js download page.
 - **uv** — Nanobot and JiuwenSwarm install through `uv`. When `uv` is missing, the command runs the official `uv` installer first and then installs the CLI.

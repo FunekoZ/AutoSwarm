@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const desktop = path.resolve(__dirname, '..'), output = path.resolve(desktop, '../docs/assets/personal');
+const desktop = path.resolve(__dirname, '..'), output = path.resolve(desktop, '../docs/assets/FunekoZ');
 const now = new Date(2026, 10, 1, 12, 5).getTime(), at = (hour, minute) => new Date(2026, 10, 1, hour, minute).toISOString();
 
 // [id, owner, agent, model, state, start, end, Chinese title, English title]

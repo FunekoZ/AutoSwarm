@@ -60,7 +60,7 @@ representative at an online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported privately to an administrator of the Feishu or WeChat community groups
-linked in the [README](README.md). Do not post report details in a public issue or
+linked in the [README](README.en.md). Do not post report details in a public issue or
 group channel; ask an administrator to continue the conversation privately. All
 complaints will be reviewed and investigated promptly and fairly.
 

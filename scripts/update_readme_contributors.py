@@ -62,7 +62,7 @@ def render(contributors, order):
 def update(root: Path, *, check: bool) -> list[str]:
     sections = {}
     order = {}
-    for path in (root / "README.md", root / "README.zh-CN.md"):
+    for path in (root / "README.md", root / "README.en.md"):
         text = path.read_text(encoding="utf-8")
         before, _, tail = text.partition(START)
         wall, end, after = tail.partition(END)

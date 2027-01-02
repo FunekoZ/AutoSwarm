@@ -24,7 +24,7 @@ include = [
     "/tests",
     "/scripts",
     "/README.md",
-    "/README.zh-CN.md",
+    "/README.en.md",
     "/CONTRIBUTING.md",
     "/LICENSE",
     "/pyproject.toml",

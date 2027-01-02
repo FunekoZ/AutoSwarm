@@ -103,8 +103,8 @@
         "to": "README.md"
       },
       {
-        "from": "README.zh-CN.md",
-        "to": "README.zh-CN.md"
+        "from": "README.en.md",
+        "to": "README.en.md"
       },
       {
         "from": "../docs/assets/agents",

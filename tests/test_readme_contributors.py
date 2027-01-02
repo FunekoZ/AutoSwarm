@@ -26,7 +26,7 @@ class ReadmeContributorTests(unittest.TestCase):
                    user(4, "Copilot"), user(5, "task[bot]"), {"type": "Bot"}]
         with tempfile.TemporaryDirectory() as directory, patch.object(credits, "fetch_contributors", return_value=entries):
             root = Path(directory)
-            paths = [root / "README.md", root / "README.zh-CN.md"]
+            paths = [root / "README.md", root / "README.en.md"]
             old = credits.render([user(2, "oldname")], {})
             for path in paths:
                 path.write_text(path.name + credits.START + old + credits.END + "后文", encoding="utf-8")
@@ -52,7 +52,7 @@ class ReadmeContributorTests(unittest.TestCase):
             root = Path(directory)
             first = root / "README.md"
             first.write_text(credits.START + credits.END, encoding="utf-8")
-            (root / "README.zh-CN.md").write_text(credits.START, encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "README.zh-CN.md"):
+            (root / "README.en.md").write_text(credits.START, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "README.en.md"):
                 credits.update(root, check=False)
             self.assertEqual(first.read_text(encoding="utf-8"), credits.START + credits.END)

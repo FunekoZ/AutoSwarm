@@ -12,7 +12,7 @@ Open **Subagent settings** directly below **Quota and usage** in the sidebar. St
 - **Ask me first** — Tell the lead which decisions need your input. Native permissions and billing approvals still apply separately.
 - **Preview** — Save your rules and pick a role to see the first choice, alternatives and reasons for skipping candidates.
 
-Built-in and newly added subagent roles try Codex `astra`, then Codex `sol`, then Antigravity `neon`, all at `xhigh` effort. Updates leave saved roles alone. Astra and Sol share Codex quota, so a quota stop there skips both.
+By default, **Lead** is enabled with **Same as lead** as its sole candidate, while **Routine tasks**, **Frontend & docs**, **Mechanical tasks** and newly added custom roles start unchecked with empty candidate lists. Updates leave saved configurations unchanged.
 
 Newly added CLIs that are not yet listed under `tools` in your dispatch config can still be selected and saved in Desk. Automatic dispatch skips them as **Not configured** without blocking existing manual `autoswarm run --agent` commands.
 
@@ -22,11 +22,13 @@ Choose a platform and search its model catalog. Click a suggestion or use the ar
 - **Model ID** is the default for the 11 additional tools. Search by fragment or type the complete ID. Preserve the provider prefix and original capitalization when typing an ID.
 - **Family alias** uses the [model aliases](https://code.claude.com/docs/en/model-config) provided and resolved by Claude Code.
 
-Add or remove roles and candidate models, then drag the handle at the start of a row to reorder them. Priority numbers stay in place. For example, moving Gemini to the row marked 1 makes it a top choice. Keep at least one candidate per role.
+Select **Add candidate** to start a list at priority 1. Drag the handle at the start of a row to reorder roles or models. Priority numbers stay in place when a model moves.
 
-Uncheck a role to pause assignments without losing its models or instructions. The lead stays enabled. **Restore defaults** on the roles tab removes custom roles and restores the built-in roles, models and instructions. Restore **Ask me first** and **Quota limits** separately on their own screens. Changes take effect when you select **Save changes**.
+Check a role and save to include it in dispatch. Each enabled role needs at least one candidate. Unchecking a role preserves its models and instructions. Removing its last candidate unchecks it automatically. **Lead** stays enabled and must keep at least one candidate.
 
-![The default Astra, Sol and Neon order with the Gemini family picker open](../docs/assets/personal/roles-en.png)
+On the roles tab, **Restore defaults** removes custom roles and resets the four built-in roles, including their checkboxes, candidates and instructions. Choose **Save changes** to apply the reset. Restore **Ask me first** and **Quota limits** separately on their own screens.
+
+![Routine tasks role in its default unchecked state with no candidate models yet](../docs/assets/personal/roles-en.png)
 
 ## Lead transfer
 
@@ -36,9 +38,9 @@ Select the lead under **Roles and models**. Choose what happens when the lead ap
 - **Ask me every time** requires the lead to explain progress and name the proposed replacement before you approve. This is the default for existing configurations.
 - **Never transfer** keeps the lead in its session. Workers can still hand off when they run out of quota.
 
-![Example lead transfer setting and candidate models](../docs/assets/personal/lead-transfer-en.png)
+![Lead transfer setting with its default Same as lead candidate](../docs/assets/personal/lead-transfer-en.png)
 
-The lead keeps its existing candidate order and fallback. Include a model on another quota pool. A transfer skips pools that have already handed off this task, along with any sibling tools sharing the same `quota_group`. A new session receives a brief with the remaining work. The original session stays available for results and approvals.
+To transfer work, add a model on another quota pool. Transfers follow the lead’s candidate order and fallback. They skip pools that have already handed off this task and any tools in the same `quota_group`. The new session receives a brief with the remaining work. The original session stays available for results and approvals.
 
 The lead runs `autoswarm lead-transfer` to preview quota and candidates before long tasks, between phases or when taking over from a worker. If the current host cannot identify its subscription pool automatically (or to specify Antigravity’s `gemini` or `3p` pool), pass `--from-pool POOL` using any of the 15 pool names (`codex`, `gemini`, `3p`, `claude`, or any of the 11 new `tools` keys). To transfer, pass a brief covering goals, progress and constraints with `autoswarm lead-transfer --input BRIEF.md`. In **Ask me every time** mode, add `--confirmed CHOICE` only after the user approves that transfer. Use the preview’s `confirmation_choice` and ask again if the selection changes.
 
@@ -81,12 +83,12 @@ Replacements must preserve the original permissions. A generic HTTP 429, a retry
 
 ## Connect your own subscriptions
 
-The [example configuration](../docs/examples/dispatch.json) starts with external providers disabled. Until you enable them, the preview explains why candidates are skipped and work falls back to the lead.
+The [example configuration](../docs/examples/dispatch.json) starts with external providers disabled, **Lead** set to **Same as lead**, and the other built-in roles unchecked with empty candidate lists.
 
 1. Copy the example outside the repository. In `tools`, add the [key](#platform-support) of each installed CLI you want to manage. For example, a verified Muse subscription uses `"muse": {"enabled": true, "billing": "plan"}`.
    - Use `plan` only after verifying the subscription and disabling pay-as-you-go fallback. Choose `metered` for usage-based billing.
    - Leave any new CLI out of `tools` if you only want to run it manually with `autoswarm run --agent` without dispatch checks.
-2. Set `roles[].models` to native model IDs, families or aliases available through each CLI, and adjust `limits` if needed (`stop_5h`, `stop_weekly`, plus `stop_monthly` for the 11 new keys, default `1`).
+2. Add model IDs, families or aliases to `roles[].models` and set `"enabled": true` on the roles you want to use. You can also import the file first, then add candidates, check the roles and save in Desk.
    - If multiple tools share a subscription, set `tools.<key>.quota_group` to the same nonempty string for each. Handoffs and lead transfers skip the entire group. Readings and approvals remain separate. Antigravity keeps its own two pools and does not accept this field.
 3. Run `autoswarm config --import-dispatch PATH` to import your copy. Use the same `AUTOSWARM_HOME` for the CLI, Skill and Desk. Merge any local changes before reimporting because imports update existing rules.
    - For a managed tool that is `metered` or has unknown quota, you can run a named call after explicit user approval by passing `--model` with `--allow-metered` or `--allow-unknown` on `autoswarm run --agent` or `autoswarm handoff --agent`. Neither flag can bypass a known stop line.

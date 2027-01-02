@@ -1408,6 +1408,8 @@ button.meta-chip:hover { background: var(--fill-strong); color: var(--text); }
 .dp-body .dp-transfer select { width:auto; }
 .dp-transfer p { margin-bottom:0; }
 .dp-model { display:grid; grid-template-columns: 20px 68px minmax(136px,1.1fr) 132px minmax(120px,1.4fr) 94px 28px; align-items:end; gap:8px; margin: 10px 0; }
+.dp-body .dp-empty-candidates { margin:12px 0; padding:14px 16px; border-radius:var(--r-md); background:var(--fill); box-shadow:inset 0 0 0 1px var(--line-2); color:var(--text-2); font-size:13px; line-height:1.6; }
+.dp-body .dp-empty-candidates.is-warn { background:var(--warn-soft); color:var(--warn-text); box-shadow:inset 0 0 0 1px var(--warn-line); }
 .dp-model .icon-button { width:28px; }
 .dp-model label, .dp-limit label { display:grid; gap:5px; color:var(--text-2); font-size:12px; }
 .dp-model input, .dp-model select, .dp-limit input { height: 35px; }

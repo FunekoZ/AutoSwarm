@@ -13,6 +13,21 @@ const options = (items, chosen) => Object.entries(items).map(([key, label])=>
 const candidates = role => role.models.map((row,i) => ({...row,priority:row.priority ?? (role.pick === 'spare' ? 1 : i+1)}));
 const title = role => h(role.name || t('未命名角色'));
 
+export function nextPriority(role) {
+  return Math.max(0, ...candidates(role).map(row => row.priority)) + 1;
+}
+
+export function removeCandidate(role, at) {
+  if (!role.models[at] || (role.id === 'lead' && role.models.length === 1)) return false;
+  role.models.splice(at, 1);
+  if (!role.models.length) role.enabled = false;
+  return true;
+}
+
+export function findEnabledWithoutModels(roles) {
+  return roles.findIndex(role => role.enabled !== false && role.models.length === 0);
+}
+
 export function effortDisabled(tool, kind) {
   return NO_EFFORT_TOOLS.has(tool) || (tool === 'agy' && kind === 'model');
 }
@@ -76,10 +91,12 @@ export function models(role, settings) {
     lead: t('与主智能体相同'),
     ...Object.fromEntries(Object.keys(tools).filter(key => Object.hasOwn(settings.tools, key)).map(key => [key, tools[key]]))
   };
-  return `<div class="dp-between"><h3>${t('候选模型')}</h3><button class="small-button" data-edit="add">${icon('plus')}${t('添加候选')}</button></div>
-    <p>${t('数字越小优先级越高，优先级相同时按周额度富余派发。')}</p>
-    <div class="dp-candidates">
-      ${candidates(role).map((row,i)=>{
+  const rows = candidates(role);
+  const keepOne = role.id === 'lead' && rows.length < 2;
+  const emptyHint = role.enabled === false
+    ? t('添加候选模型后，勾选此角色即可启用。')
+    : t('请添加候选模型，或取消勾选此角色。');
+  const list = rows.length ? rows.map((row,i)=>{
         const type = Object.hasOwn(row,'model') ? 'model' : 'family', local = row.tool === 'lead';
         const alias = row.tool === 'claude';
         const inModel = (row.tool === 'agy' && type === 'model') || row.tool === 'cursor';
@@ -93,17 +110,19 @@ export function models(role, settings) {
           ? `<input data-key="effort" value="${h(row.effort)}" autocomplete="off" spellcheck="false" placeholder="${h(effortPlaceholder)}" ${effortAttrs}>`
           : combo('effort', row.effort, effortPlaceholder, effortAttrs);
         return `<div class="dp-model" data-index="${i}">
-          ${grip('model',role.models.length<2)}
+          ${grip('model',rows.length<2)}
           <label>${t('优先级')}<input type="number" data-key="priority" value="${row.priority}" min="1" step="1" required></label>
           <label>${t('平台')}<select data-key="tool">${options({...available,[row.tool]:available[row.tool] || row.tool},row.tool)}</select></label>
           ${local ? `<span class="dp-local">${t('使用主智能体所在工具')}</span>` :
             `<label>${t('匹配方式')}<select data-key="kind">${options(kindOptions,type)}</select></label>
             <label>${type === 'model' ? t('完整型号') : alias ? t('模型别名') : t('模型系列')}${nameInput}</label>`}
           <label>${t('强度')}${effortInput}</label>
-          <button data-edit="remove" class="icon-button" aria-label="${t('移除候选')}" ${role.models.length<2?'disabled':''}>${icon('trash')}</button>
+          <button data-edit="remove" class="icon-button" aria-label="${t('移除候选')}" ${keepOne?'disabled':''}>${icon('trash')}</button>
         </div>`;
-      }).join('')}
-    </div>
+      }).join('') : `<p class="dp-empty-candidates${role.enabled===false?'':' is-warn'}">${emptyHint}</p>`;
+  return `<div class="dp-between"><h3>${t('候选模型')}</h3><button class="small-button" data-edit="add">${icon('plus')}${t('添加候选')}</button></div>
+    ${rows.length ? `<p>${t('数字越小优先级越高，优先级相同时按周额度富余派发。')}</p>` : ''}
+    <div class="dp-candidates">${list}</div>
     <label class="dp-fallback">${t('没有可用候选时')}<select data-field="fallback">${options({ask:t('先询问用户'),lead:t('交回主智能体')},role.fallback || 'ask')}</select></label>`;
 }
 
@@ -310,8 +329,7 @@ export function createEditor(root, {limitsOnly = false, onSave} = {}) {
     const id='custom_'+crypto.randomUUID().replaceAll('-','');
     let name=t('新角色');
     for(let i=2;roles.some(r=>r.name===name);i++) name=t('新角色')+' '+i;
-    const template = draft.defaults.roles.find(role => role.id === 'ordinary');
-    roles.push({id,name,what:'',enabled:true,pick:'order',fallback:'lead',models:structuredClone(template?.models || [{tool:'lead',priority:1}])});
+    roles.push({id,name,what:'',enabled:false,pick:'order',fallback:'lead',models:[]});
     draft.guides[id]='';
     index=roles.length-1; detail=false; preview=null;
     draw();
@@ -345,11 +363,29 @@ export function createEditor(root, {limitsOnly = false, onSave} = {}) {
     const r=activeRole();
     if (next) {pane=next;detail=false;preview=null;}
     else if (role!==undefined) {index=Number(role);detail=false;preview=null;}
-    else if (edit==='save' || edit==='preview') {run(edit);return;}
+    else if (edit==='save') {
+      if (!limitsOnly) {
+        const missing=findEnabledWithoutModels(draft.settings.roles);
+        if (missing>=0) {
+          const target=draft.settings.roles[missing];
+          pane='roles'; index=missing; detail=false; preview=null;
+          const msg=target.id==='lead'
+            ? t('请为主智能体添加至少一个候选模型。')
+            : t('请为已启用的角色「{name}」添加至少一个候选模型，或先取消勾选。',{name:target.name || t('未命名角色')});
+          draw(msg,true);
+          const addButton=root.querySelector('[data-edit="add"]');
+          addButton?.scrollIntoView({block:'nearest'});
+          addButton?.focus();
+          return;
+        }
+      }
+      run('save');return;
+    }
+    else if (edit==='preview') {run('preview');return;}
     else if (edit==='detail') detail=!detail;
     else if (edit==='reset') draft.guides[r.id]=draft.defaults.guides[r.id];
-    else if (edit==='add') r.models.push({tool:'lead',priority:Math.max(...candidates(r).map(c=>c.priority))+1});
-    else if (edit==='remove' && r.models.length>1) r.models.splice(Number(button.closest('[data-index]').dataset.index),1);
+    else if (edit==='add') r.models.push({tool:'lead',priority:nextPriority(r)});
+    else if (edit==='remove' && !removeCandidate(r, Number(button.closest('[data-index]').dataset.index))) return;
     draw();
     if (edit==='add') root.querySelector('.dp-model:last-child [data-key=tool]')?.focus();
   });

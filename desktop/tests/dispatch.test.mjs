@@ -8,7 +8,8 @@ import EN from '../renderer/locale-en.json' with { type: 'json' };
 import { setLanguage, t } from '../renderer/i18n.mjs';
 import { tools, pools, reason, quotaPage } from '../renderer/personal.mjs';
 import { choices } from '../renderer/dispatch-picker.mjs';
-import { effortDisabled, applyModelField, resetLimitsDefaults, models, limitsPane, previewPane } from '../renderer/dispatch-editor.mjs';
+import { effortDisabled, applyModelField, resetLimitsDefaults, models, limitsPane, previewPane,
+  nextPriority, removeCandidate, findEnabledWithoutModels } from '../renderer/dispatch-editor.mjs';
 
 const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EXPECTED_TOOLS = ['codex', 'agy', 'claude', 'opencode', 'cursor', 'copilot', 'muse', 'codebuddy', 'hermes', 'nanobot', 'dsh', 'grok', 'kimi', 'jiuwen'];
@@ -67,6 +68,30 @@ test('main.cjs desk:dispatch models whitelist accepts all 14 tools and rejects p
   assert.equal(derived.has('claude-code'), false);
   assert.equal(derived.has('antigravity'), false);
   assert.equal(derived.has('unknown'), false);
+});
+
+test('empty worker lists stay disabled and adding the first candidate starts at priority one', () => {
+  const lead = {id:'lead', models:[{tool:'lead', priority:1}]};
+  const worker = {id:'ordinary', enabled:false, models:[]};
+  const roles = [lead,worker];
+  assert.equal(removeCandidate(lead, 0), false);
+  assert.equal(findEnabledWithoutModels(roles), -1);
+  assert.equal(nextPriority(worker), 1);
+  for (const language of ['zh','en']) {
+    setLanguage(language);
+    const html = models(worker, {tools:allToolsSettings()});
+    assert.doesNotMatch(html,/data-key="tool"/);
+    assert.match(html,/data-edit="add"/);
+  }
+  worker.enabled = true;
+  assert.equal(findEnabledWithoutModels(roles), 1);
+  worker.models.push({tool:'lead', priority:nextPriority(worker)});
+  assert.equal(nextPriority(worker), 2);
+  assert.equal(findEnabledWithoutModels(roles), -1);
+  assert.equal(removeCandidate(worker,0), true);
+  assert.equal(worker.enabled,false);
+  assert.deepEqual(worker.models,[]);
+  assert.equal(nextPriority(worker),1);
 });
 
 test('editor switches new tools to exact model ID, clears leftover effort, disables Cursor/Jiuwen effort and supports the Muse catalog', () => {

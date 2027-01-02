@@ -10,9 +10,9 @@ Define custom roles for your subagents and assign a model to each role. For exam
 
 Save the rules once and the lead can use your chosen model for future tasks of the same kind. Built-in roles cover **Lead**, **Routine tasks**, **Frontend & docs** and **Mechanical tasks**, and you can give any role backup models to use when the first choice runs low on quota.
 
-![The default Astra, Sol and Neon order with the Gemini family picker open](docs/assets/personal/roles-en.png)
+![Routine tasks role in its default unchecked state with no candidate models yet](docs/assets/personal/roles-en.png)
 
-Subagents try **Astra → Sol → Neon** by default, all at `xhigh` effort. Type `neo` in the picker to find Neon, regardless of case. [Enable your providers](desktop/README.md#connect-your-own-subscriptions) before dispatching to them.
+Only **Lead** starts enabled, with **Same as lead** as its sole candidate. The other three roles start unchecked with no candidates. Select **Add candidate**, choose a model, check the role and save. [Enable external providers](desktop/README.md#connect-your-own-subscriptions) before using them.
 
 ## Choose a worker by quota
 
@@ -21,7 +21,7 @@ Assign a role to the current host or choose a model from [any of the 14 upstream
 - Tied external candidates are ranked by weekly headroom. With 60% of the quota and 40% of the week left, a candidate has 20 percentage points of headroom. Monthly windows do not count toward weekly headroom.
 - Set separate thresholds for five-hour, weekly and monthly windows where reported. Each defaults to 1%. A depleted balance or any reading below its threshold stops automatic dispatch.
 - Automatic dispatch skips unknown or stale readings and metered accounts. The new CLIs still accept manual `run --agent` calls before enrollment.
-- Run `autoswarm preview --role ordinary` to see the first choice, alternatives and reasons for skipping candidates. Previewing sends no task.
+- After enabling a role, run `autoswarm preview --role ordinary` to see the first choice, alternatives and reasons for skipping candidates. Previewing sends no task.
 
 ## Resume from a checkpoint
 

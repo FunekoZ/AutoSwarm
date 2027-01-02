@@ -19,8 +19,6 @@ function example(language) {
     lead.what = 'Coordinate the assignment and handle small tasks directly.';
     routine.what = 'Use for investigation, implementation, fixes or tests that need judgment and fit no specialist role.';
   }
-  lead.models = [{tool:'codex', family:'astra', effort:'xhigh', priority:1},
-    {tool:'opencode', model:'opencode-go/kimi-k3', priority:2}, {tool:'muse', model:'ember', effort:'high', priority:3}];
   return policy;
 }
 
@@ -73,9 +71,7 @@ async function render(language) {
   };
   const query = action => JSON.parse(execFileSync(interpreter, ['-m','autoswarm','desk',action],
     {env:{...env,PYTHONPATH:path.resolve(desktop,'../src')},cwd:scratch,windowsHide:true,encoding:'utf8'})).data;
-  const scene = {quota:sample(query('quota')), load:query('dispatch'), models:{models:[
-    'gemini-4-neon-xhigh','gemini-4-hydrogen-xhigh','gemini-4-helium-xhigh','claude-opus-5-5-high'
-  ].map(id=>({id}))}};
+  const scene = {quota:sample(query('quota')), load:query('dispatch')};
   let app;
   try {
     app = await electron.launch({args:[desktop],cwd:scratch,env});
@@ -95,24 +91,35 @@ async function render(language) {
     const widths = async selector => {
       for (const width of [680,800,960,1100,1440]) {
         await page.setViewportSize({width,height:976});
-        const extra = await page.locator(selector).evaluate(el=>el.scrollWidth-el.clientWidth);
+        // Crossing the sidebar breakpoint replaces the DOM on resize.
+        // Read the current, visible element, never a detached zero-sized one.
+        const extra = await page.evaluate(async selector => {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const el = document.querySelector(selector);
+          if (!el?.clientWidth) throw Error('Missing layout for '+selector);
+          return el.scrollWidth - el.clientWidth;
+        },selector);
         assert.ok(extra<=1, selector+' overflows by '+extra+' at '+width);
       }
     };
     await page.locator('aside [data-action="subagents"]').click();
     await page.locator('[data-role="1"]').waitFor();
+    const checkboxStates = () => page.locator('[data-enabled]').evaluateAll(fields => fields.map(x=>x.checked));
+    assert.deepEqual(await checkboxStates(),[true,false,false,false]);
+    assert.deepEqual(await page.locator('.dp-model [data-key="tool"]').evaluateAll(fields=>fields.map(x=>x.value)),['lead']);
     await widths('#dispatch-editor .dp-scroll');
-    await page.setViewportSize({width:1280,height:976});
+    await page.setViewportSize({width:1280,height:808});
     await shot('lead-transfer');
     await page.locator('[data-role="1"]').click();
-    await page.locator('.dp-model [data-key="name"]').nth(2).click();
-    await page.locator('[role="option"]').first().waitFor();
+    assert.equal(await page.locator('.dp-model').count(),0);
+    await widths('#dispatch-editor .dp-scroll');
+    await page.setViewportSize({width:1280,height:704});
     await shot('roles');
-    await page.keyboard.press('Escape');
     await page.locator('aside [data-action="quota"]').click();
     await page.locator('.q-grid.has-monthly').waitFor();
     await widths('.quota-scroll');
-    const height = await page.locator('.q-page').evaluate(el=>Math.ceil(el.getBoundingClientRect().bottom)+12);
+    const height = await page.evaluate(()=>Math.ceil(document.querySelector('.q-page').getBoundingClientRect().bottom)+12);
+    assert.ok(height > 976, 'Expected the full quota and usage tables');
     await page.setViewportSize({width:1440,height});
     await shot('quota');
     await page.locator('main [data-action="quota-limits"]').click();

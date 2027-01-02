@@ -977,5 +977,9 @@
   "近 7 天暂无已配置或有记录的平台用量。": "No configured platforms or logged local usage in the last 7 days.",
   "Cursor 不记录本机 Token 用量": "Cursor does not record local token usage.",
   "仅统计 Hermes 写入的调用日志": "Counts only API calls written to Hermes logs.",
-  "DeepSeek Harness 压缩日志需要 Python 3.14+": "Compressed DeepSeek Harness logs require Python 3.14+."
+  "DeepSeek Harness 压缩日志需要 Python 3.14+": "Compressed DeepSeek Harness logs require Python 3.14+.",
+  "添加候选模型后，勾选此角色即可启用。": "Add a candidate, then check this role to enable it.",
+  "请添加候选模型，或取消勾选此角色。": "Add a candidate or uncheck this role.",
+  "请为主智能体添加至少一个候选模型。": "Add at least one candidate model for the lead.",
+  "请为已启用的角色「{name}」添加至少一个候选模型，或先取消勾选。": "Add at least one candidate model for “{name}”, or uncheck it first."
 }

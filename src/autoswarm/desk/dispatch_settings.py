@@ -29,17 +29,14 @@ def _fields(value, keys):
     return {key: value[key] for key in keys if key in value}
 
 
-def _defaults(tools):
+def _defaults():
     bundled = json.loads(DEFAULTS_PATH.read_text(encoding="utf-8"))
     roles = bundled["roles"]
     for role in roles:
-        role["enabled"] = True
+        role.setdefault("enabled", True)
         role.setdefault("pick", "order")
         if role["id"] == "lead":
             role["transfer_mode"] = "ask"
-        role["models"] = [row for row in role["models"] if row["tool"] == "lead" or row["tool"] in tools] or [
-            {"tool": "lead", "priority": 1},
-        ]
     return {"roles": roles, "guides": {role["id"]: dispatch.guide_markdown(role["id"]) for role in roles},
             "ask_first": bundled["ask_first"]}
 
@@ -56,7 +53,7 @@ def _snapshot(records, saved):
     stored_limits = saved.get("limits", {})
     limits = {pool: dispatch.stop_lines(saved, pool)
               for tool, pools in TOOL_POOLS.items() for pool in pools if tool in tools or pool in stored_limits}
-    defaults = _defaults(saved["tools"])
+    defaults = _defaults()
     guides = {role["id"]: dispatch.upgrade_role(role).get("guide", defaults["guides"].get(role["id"], ""))
               for role in saved["roles"]}
     revision_seed = json.dumps([os.path.normcase(str(records.home)), saved, guides, defaults],

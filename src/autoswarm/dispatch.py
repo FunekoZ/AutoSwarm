@@ -162,7 +162,8 @@ def _validate(settings):
         if "coordination" in role:
             upgrade_role(role)
         _check(role.get("pick", "order") in ("order", "spare") and role.get("fallback", "ask") in ("lead", "ask")
-               and isinstance(role.get("models"), list) and role["models"], f"Invalid role: {role['id']}")
+               and isinstance(role.get("models"), list), f"Invalid role: {role['id']}")
+        _check(not enabled or role["models"], f"An enabled role needs a candidate: {role['id']}")
         for item in role["models"]:
             _check(isinstance(item, dict) and _text(item.get("tool")), "Missing candidate tool")
             priority = item.get("priority", 1)

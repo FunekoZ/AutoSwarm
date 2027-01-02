@@ -126,7 +126,7 @@ class AllDispatchTests(unittest.TestCase):
         before = self.path.read_bytes()
         dispatch_settings.save(self.records, state)
         self.assertEqual(self.path.read_bytes(), before)
-        state["settings"]["roles"][1]["models"] = [selection("cursor")]
+        state["settings"]["roles"][1].update(enabled=True, models=[selection("cursor")])
         state["settings"]["limits"]["cursor"]["stop_monthly"] = 15.5
         dispatch_settings.save(self.records, state)
         self.assertEqual(self.records.config()["dispatch"]["tools"], policy["tools"])

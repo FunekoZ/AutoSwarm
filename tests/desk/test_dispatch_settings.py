@@ -21,7 +21,7 @@ except ImportError:
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/provider.py"
 CUSTOM_ID = "custom_a2b974a8774d489d822615682fd0b7cf"
-DEFAULT_WORKER_MODELS = [
+CONFIGURED_WORKER_MODELS = [
     {"tool": "codex", "family": "astra", "effort": "xhigh", "priority": 1},
     {"tool": "codex", "family": "sol", "effort": "xhigh", "priority": 2},
     {"tool": "agy", "family": "neon", "effort": "xhigh", "priority": 3},
@@ -163,12 +163,15 @@ class DeskDispatchSettingsTests(unittest.TestCase):
         def no_candidates(state):
             state["settings"]["roles"][1]["models"].clear()
 
+        def empty_lead(state):
+            state["settings"]["roles"][0]["models"].clear()
+
         def bad_preference(state):
             state["settings"]["roles"][2]["coordination"] = {"prefer_group_dispatch": "yes"}
 
         original = self.path.read_bytes()
         for edit in (role_name, blank_name, remove_lead, disable_lead, invalid_enabled, billing, threshold,
-                     lead_marker, foreign_role, bad_priority, added_role, no_candidates, bad_preference):
+                     lead_marker, foreign_role, bad_priority, added_role, no_candidates, empty_lead, bad_preference):
             state = dispatch_settings.load(self.records)
             with self.subTest(edit=edit.__name__):
                 edit(state)
@@ -217,11 +220,54 @@ class DeskDispatchSettingsTests(unittest.TestCase):
         for role in defaults["roles"]:
             with self.subTest(role=role["id"]):
                 self.assertEqual(role["fallback"], "lead")
-                expected = [{"tool": "lead", "priority": 1}] if role["id"] == "lead" else DEFAULT_WORKER_MODELS
-                self.assertEqual(role["models"], expected)
+                lead = role["id"] == "lead"
+                self.assertEqual(role.get("enabled", True), lead)
+                self.assertEqual(role["models"], [{"tool": "lead", "priority": 1}] if lead else [])
 
-    def test_default_preview_selects_latest_version_within_each_family_in_order(self):
+    def test_imported_defaults_only_dispatch_the_lead_and_never_probe(self):
+        def invoke(*args):
+            return cli.dispatch(cli.parse_args(list(args)), self.records)
+
+        with patch("autoswarm.dispatch_inputs.read", side_effect=AssertionError("Unexpected probe")):
+            invoke("config", "--import-dispatch", str(dispatch_settings.DEFAULTS_PATH))
+            state = invoke("desk", "dispatch")
+            for source in ("settings", "defaults"):
+                rows = state[source]["roles"]
+                self.assertEqual([(r["id"], r["enabled"], r["models"]) for r in rows], [
+                    ("lead", True, [{"tool": "lead", "priority": 1}]),
+                    ("ordinary", False, []), ("frontend", False, []), ("mechanical", False, []),
+                ])
+            for args in (("roles",), ("roles", "--summary")):
+                self.assertEqual([row["id"] for row in invoke(*args)["roles"]], ["lead"])
+            result = invoke("run", "--no-parent", "--role", "lead", "--cwd", str(self.root), "in host")
+            self.assertEqual(result["decision"], "lead")
+            self.assertFalse(result["fallback"])
+            self.assertEqual([c["tool"] for c in result["candidates"]], ["lead"])
+            for role in state["settings"]["roles"][1:]:
+                for args in (("preview", "--role", role["id"]), ("run", "--role", role["id"], "--no-parent", "work")):
+                    with self.subTest(args=args), self.assertRaises(SwarmError) as exc:
+                        invoke(*args)
+                    self.assertEqual(exc.exception.code, "role_disabled")
+            self.assertEqual(list(self.records.calls()), [])
+
+    def test_disabled_empty_role_can_be_saved_but_enabling_requires_a_candidate(self):
+        state = dispatch_settings.load(self.records)
+        state["settings"]["roles"][1].update(models=[], enabled=False)
+        saved = dispatch_settings.save(self.records, state)
+        self.assertEqual(saved, dispatch_settings.load(self.records))
+        self.assertEqual(saved["settings"]["roles"][1]["models"], [])
+        before = self.path.read_bytes()
+        saved["settings"]["roles"][1]["enabled"] = True
+        with self.assertRaisesRegex(SwarmError, "needs a candidate"):
+            dispatch_settings.save(self.records, saved)
+        self.assertEqual(before, self.path.read_bytes())
+        saved["settings"]["roles"][1]["models"] = [{"tool": "lead", "priority": 1}]
+        dispatch_settings.save(self.records, saved)
+        self.assertEqual(dispatch.preview(self.records.config(), "ordinary")["decision"], "lead")
+
+    def test_configured_preview_selects_latest_version_within_each_family_in_order(self):
         defaults = read_json(dispatch_settings.DEFAULTS_PATH)
+        defaults["roles"][1].update(enabled=True, models=CONFIGURED_WORKER_MODELS)
         for tool in ("codex", "agy"):
             defaults["tools"][tool].update(enabled=True, billing="plan")
         astra = ["gpt-6.9-astra", "gpt-6.10-astra"]
@@ -248,12 +294,14 @@ class DeskDispatchSettingsTests(unittest.TestCase):
                     self.assertEqual(selected, [expected] if expected else [])
                     self.assertEqual(result["decision"], "external" if expected else "lead")
 
-    def test_default_restoration_without_any_tools_uses_lead(self):
+    def test_default_restoration_never_adds_same_host_candidates_to_workers(self):
         lead = {"id": "lead", "models": [{"tool": "lead"}]}
         write_json(self.path, {"dispatch": {"tools": {}, "roles": [lead]}})
         state = dispatch_settings.load(self.records)
-        for role in state["defaults"]["roles"]:
-            self.assertEqual(role["models"], [{"tool": "lead", "priority": 1}], role["id"])
+        lead, *workers = state["defaults"]["roles"]
+        self.assertTrue(lead["enabled"])
+        self.assertEqual(lead["models"], [{"tool": "lead", "priority": 1}])
+        self.assertEqual([(role["enabled"], role["models"]) for role in workers], [(False, [])] * 3)
 
     def test_default_restoration_is_scoped_and_handles_missing_tools(self):
         config = self.records.config()
@@ -267,7 +315,8 @@ class DeskDispatchSettingsTests(unittest.TestCase):
         default_roles = {role["id"]: role for role in defaults["roles"]}
         self.assertEqual(set(default_roles), dispatch.BUILTIN_ROLES)
         for role_id in dispatch.BUILTIN_ROLES - {"lead"}:
-            self.assertEqual(default_roles[role_id]["models"], DEFAULT_WORKER_MODELS[:2], role_id)
+            self.assertFalse(default_roles[role_id]["enabled"], role_id)
+            self.assertEqual(default_roles[role_id]["models"], [], role_id)
         self.assertEqual(defaults["guides"]["ordinary"], dispatch.guide_markdown("ordinary"))
         self.assertEqual(state["guides"]["ordinary"], "# Local override")
 
@@ -278,7 +327,10 @@ class DeskDispatchSettingsTests(unittest.TestCase):
                                                       "guides": {"ordinary": defaults["guides"]["ordinary"]}})
         saved = self.records.config()["dispatch"]
         self.assertEqual(saved["roles"][1]["pick"], "order")
-        self.assertTrue(saved["roles"][1]["enabled"])
+        self.assertFalse(saved["roles"][1]["enabled"])
+        self.assertEqual(saved["roles"][1]["models"], [])
+        self.assertEqual(saved["roles"][-1]["models"], [])
+        self.assertFalse(saved["roles"][-1]["enabled"])
         self.assertEqual(saved["roles"][1]["extra"], 3)
         self.assertNotIn("guide", saved["roles"][1])
         self.assertEqual(saved["roles"][0], policy["roles"][0])

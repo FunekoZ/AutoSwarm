@@ -8,8 +8,15 @@ const path = require('node:path');
 const { python, until } = require('./helpers.cjs');
 
 const desktop = path.resolve(__dirname, '..');
-const dispatch = require('../../docs/examples/dispatch.json');
+const dispatch = structuredClone(require('../../docs/examples/dispatch.json'));
 const index = dispatch.roles.findIndex(role => role.id === 'ordinary');
+// Exercise an explicitly configured role. Fresh roles have no candidates.
+dispatch.roles[index].enabled = true;
+dispatch.roles[index].models = [
+  {tool:'codex', family:'astra', effort:'xhigh', priority:1},
+  {tool:'codex', family:'sol', effort:'xhigh', priority:2},
+  {tool:'agy', family:'neon', effort:'xhigh', priority:3}
+];
 const interpreter = JSON.parse(execFileSync(python, ['-I', '-c', 'import json, sys; print(json.dumps(sys.executable))'], {
   encoding: 'utf8', timeout: 10000, windowsHide: true
 }));

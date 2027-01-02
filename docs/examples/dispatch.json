@@ -24,33 +24,24 @@
       "name": "常规任务",
       "what": "调查、实现、修复或测试需要局部判断，且不满足其他专门角色的门槛时启用。暂时无法判断执行难度时，默认选此角色。",
       "fallback": "lead",
-      "models": [
-        {"tool": "codex", "family": "astra", "effort": "xhigh", "priority": 1},
-        {"tool": "codex", "family": "sol", "effort": "xhigh", "priority": 2},
-        {"tool": "agy", "family": "neon", "effort": "xhigh", "priority": 3}
-      ]
+      "enabled": false,
+      "models": []
     },
     {
       "id": "frontend",
       "name": "前端文档",
       "what": "交付物是用户界面，或面向读者的图表、文档、文稿时启用。",
       "fallback": "lead",
-      "models": [
-        {"tool": "codex", "family": "astra", "effort": "xhigh", "priority": 1},
-        {"tool": "codex", "family": "sol", "effort": "xhigh", "priority": 2},
-        {"tool": "agy", "family": "neon", "effort": "xhigh", "priority": 3}
-      ]
+      "enabled": false,
+      "models": []
     },
     {
       "id": "mechanical",
       "name": "机械工作",
       "what": "仅当输入范围、处理步骤和验收规则都已明确，且重复操作全程无需判断时启用。需要语义改写、证据评估或取舍的工作除外。",
       "fallback": "lead",
-      "models": [
-        {"tool": "codex", "family": "astra", "effort": "xhigh", "priority": 1},
-        {"tool": "codex", "family": "sol", "effort": "xhigh", "priority": 2},
-        {"tool": "agy", "family": "neon", "effort": "xhigh", "priority": 3}
-      ]
+      "enabled": false,
+      "models": []
     }
   ]
 }

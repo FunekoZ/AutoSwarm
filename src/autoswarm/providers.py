@@ -52,7 +52,7 @@ def canonical(name: str) -> str:
 def installed(binary: str) -> list[str] | None:
     """Where an official installer puts an agent's CLI when its folder is not on PATH (yet).
 
-    Hermes, Grok and Muse install into folders of their own; uv tools and Claude Code's native
+    Hermes, Grok, Muse, Kimi and OpenCode install into folders of their own; uv tools and Claude Code's native
     installer use ~/.local/bin; npm global installs use %APPDATA%\\npm on Windows. Agents that keep
     each version in a folder of its own are resolved by versioned().
     """
@@ -65,8 +65,9 @@ def installed(binary: str) -> list[str] | None:
             folders.insert(0, local / "agy/bin")
         names = [binary + suffix for suffix in (".exe", ".cmd", ".bat")]
     else:
-        folders = [home / ".local/bin", home / ".grok/bin", home / ".hermes/bin", home / ".npm-global/bin"]
+        folders = [home / ".local/bin", home / ".grok/bin", home / ".hermes/bin", home / ".opencode/bin", home / ".npm-global/bin"]
         names = [binary]
+    folders.append(home / ".kimi-code/bin")
     for folder in folders:
         for file in names:
             if (folder / file).is_file():

@@ -81,6 +81,23 @@ Desk groups the original assignment and its replacement in one subtask row. Expa
 
 Replacements must preserve the original permissions. A generic HTTP 429, a retry, cancellation or error text alone cannot trigger a handoff. In the table below, an ACP quota error means the current request returned `-32003` and the agent advertised quota support or supplied corroborating fields such as a pool or meter ID. Some versions never send this signal.
 
+## Install CLIs
+
+On the **Quota and usage** page, select **Install CLIs** in the top toolbar or scroll to the **Install CLIs** section at the bottom.
+
+The page lists the exact official command that will run on this computer along with each vendor’s guide. Selecting **Install** runs one command at a time while others wait in queue. Queued or running installs can be cancelled. Desk checks installed CLIs again when an install finishes.
+
+![Install CLIs section on the Quota and usage page showing sample uninstalled, running and newly installed CLIs](../docs/assets/personal/install-en.png)
+
+- **Node.js** — CodeBuddy (Node.js 18+), DeepSeek Harness (Node.js 24+) and OpenCode on Windows install through `npm`. If the required Node.js version is missing, the page disables installation and links to the Node.js download page.
+- **uv** — Nanobot and JiuwenSwarm install through `uv`. When `uv` is missing, the command runs the official `uv` installer first and then installs the CLI.
+- **WinGet** — Copilot CLI on Windows uses WinGet first and falls back to `npm` (Node.js 22+) when WinGet is unavailable.
+- **Git for Windows** — Kimi Code on Windows requires Git for Windows before its first launch.
+
+After installation finishes, sign in or complete initial setup yourself in a terminal. The page shows the command to run for that CLI, such as `claude` or `hermes setup`.
+
+Installing a CLI does not add it to your dispatch rules automatically. To use it in automatic dispatch, enable it under [Connect your own subscriptions](#connect-your-own-subscriptions) and choose it in **Subagent settings**. Desk does not handle CLI updates or uninstallation.
+
 ## Connect your own subscriptions
 
 The [example configuration](../docs/examples/dispatch.json) starts with external providers disabled, **Lead** set to **Same as lead**, and the other built-in roles unchecked with empty candidate lists.

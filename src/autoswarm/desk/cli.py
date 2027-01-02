@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 
-from ..providers import DISPATCH_TOOLS
+from ..providers import BINARIES, DISPATCH_TOOLS
 
 # Commands whose message may follow its flags as one trailing argument (see cli.parse_args).
 PROMPT_COMMANDS = {"assistant", "start"}
@@ -21,6 +21,8 @@ def register(commands) -> None:
     action.add_argument("--save", action="store_true")
     action.add_argument("--models", choices=tuple(DISPATCH_TOOLS), help="List native models without checking quota")
     desk_commands.add_parser("workspaces", help="List saved local projects from supported agents (read-only)")
+    item = desk_commands.add_parser("install", help="List how each agent's CLI is installed on this computer, or install one")
+    item.add_argument("--agent", choices=tuple(BINARIES), help="Run this CLI's official install command now; closing stdin cancels it")
     item = desk_commands.add_parser("status", help="Read the assistant binding without changing records")
     item.add_argument("--agent", help="The assistant conversation on this agent (default: the latest)")
     item = desk_commands.add_parser("transcript", help="Read one of this Desk's assistant conversations: its latest exchanges")
@@ -75,6 +77,9 @@ def dispatch(args, records, prompt_from):
     if args.desk_command == "workspaces":
         from .workspaces import discover
         return discover()
+    if args.desk_command == "install":
+        from . import installers
+        return installers.install(args.agent) if args.agent else installers.catalog()
     from . import control
     if args.desk_command == "init":
         return control.initialize(records, args.controller)

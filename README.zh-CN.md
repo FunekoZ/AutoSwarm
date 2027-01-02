@@ -39,6 +39,10 @@
 
 ![使用示例数据展示订阅额度和近七天本机用量](docs/assets/personal/quota-zh.png)
 
+在「额度与用量」页面里的「安装 CLI」可以一键安装上游支持的 14 个 CLI，运行的是各厂商的官方命令。
+
+![额度与用量页面中的安装 CLI 区域，使用示例数据展示未安装、正在安装和安装完成状态](docs/assets/personal/install-zh.png)
+
 [查看新增界面和配置方法](desktop/README.zh-CN.md) · [角色配置示例](docs/examples/dispatch.json)
 
 以上功能随本仓库的 `personal` 分支源码提供。按上游指南安装时，请使用本仓库地址 `https://github.com/FunekoZ/AutoSwarm.git`。

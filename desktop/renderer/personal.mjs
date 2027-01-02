@@ -104,9 +104,10 @@ function usageTable(active, inactive) {
     <p>${t('仅统计本机日志。日均按有记录的完整日期计算，至少需要两天。横线表示无可用读数，不等于零。')}</p></section>`;
 }
 
-export function quotaPage({report, loading, error}, ready) {
+export function quotaPage({report, loading, error}, ready, extra = '') {
   const controls = `<div class="q-actions">
     <span role="status">${!ready ? t('正在连接记录目录…') : loading ? t('正在查询额度与本机用量…') : report ? t('更新于 {time}',{time:date(report.checked_at)}) : ''}</span>
+    <button type="button" class="small-button" data-action="quota-installs" ${ready?'':'disabled'}>${icon('download')}${t('安装 CLI')}</button>
     <button class="small-button" data-action="quota-limits" aria-haspopup="dialog" ${ready?'':'disabled'}>${icon('settings')}${t('额度停派线')}</button>
     <button class="small-button" data-action="quota-refresh" ${!ready || loading?'disabled':''}>${icon('reload')}${t('刷新')}</button>
   </div>`;
@@ -136,7 +137,7 @@ export function quotaPage({report, loading, error}, ready) {
   }
   return `<div class="conversation-scroll quota-scroll"><div class="q-page">${controls}
     ${error ? `<p class="q-error" role="alert">${escape(error)}</p>` : ''}
-    ${body}
+    ${body}${extra}
     </div></div>`;
 }
 

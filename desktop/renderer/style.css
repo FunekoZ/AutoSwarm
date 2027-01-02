@@ -1437,6 +1437,44 @@ button.meta-chip:hover { background: var(--fill-strong); color: var(--text); }
 .dp-result .dp-chosen { background:var(--accent-soft); color:var(--accent-text); border-radius:var(--r-sm); }
 .dp-foot { flex:none; border-top:1px solid var(--line-2); padding:14px 22px; }
 .dp-foot button { flex:none; }
+.install-section { margin-top: 28px; scroll-margin-top: 16px; }
+.install-section:focus { outline: none; }
+.install-section:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--r-md); }
+.install-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.install-section .install-intro { margin: 8px 0 12px; }
+.install-list { margin-top: 12px; border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--line-2); background: var(--surface); overflow: hidden; }
+.install-row { display: flex; flex-direction: column; gap: 8px; padding: 14px 20px; }
+.install-row + .install-row { border-top: 1px solid var(--line-1); }
+.install-head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.install-name { display: flex; align-items: center; gap: 10px; min-width: 0; margin-right: auto; }
+.install-name .provider-logo { width: 21px; height: 21px; border-radius: 5px; flex: none; }
+.install-name b { font-weight: 500; overflow-wrap: anywhere; }
+.install-version { font-size: 12px; color: var(--text-3); }
+.install-controls { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.install-guide { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--text-2); text-decoration: none; white-space: nowrap; }
+.install-guide:hover { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
+.install-guide .ui-icon, .install-needs a .ui-icon { width: 13px; height: 13px; }
+.install-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+.install-status.is-running { color: var(--running); }
+.install-status.is-installed { color: var(--success-text); }
+.install-status .ui-icon { width: 14px; height: 14px; }
+.install-cmd { display: flex; align-items: flex-start; gap: 8px; padding: 7px 8px 7px 12px; border-radius: var(--r-sm); background: var(--code-bg); box-shadow: inset 0 0 0 .5px var(--line-2); }
+.install-cmd code { flex: 1 1 auto; min-width: 0; font-size: 12px; line-height: 19px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.install-cmd .action-icon, .install-done .action-icon { flex: none; width: 24px; height: 24px; margin: -2px -2px -2px 0; }
+.install-section .install-needs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0; font-size: 12.5px; color: var(--warn-text); }
+.install-needs > .ui-icon { width: 14px; height: 14px; flex: none; }
+.install-needs a { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-text); text-decoration: none; }
+.install-needs a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.install-output { max-height: 180px; overflow: auto; overscroll-behavior: contain; padding: 10px 12px; border-radius: var(--r-sm); background: var(--fill); box-shadow: inset 0 0 0 .5px var(--line-2); font-size: 12px; line-height: 18px; color: var(--text-2); }
+.install-output:empty::before { content: attr(data-empty); color: var(--text-3); }
+.install-error { padding: 8px 12px; border-radius: var(--r-sm); background: var(--danger-soft); color: var(--danger); font-size: 12.5px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.install-log summary { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--text-2); user-select: none; }
+.install-log summary:hover { color: var(--text); }
+.install-log summary .ui-icon { width: 14px; height: 14px; transition: transform .15s var(--ease); }
+.install-log[open] summary .ui-icon { transform: rotate(90deg); }
+.install-log[open] .install-output { margin-top: 6px; }
+.install-done { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 9px 10px 9px 12px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--success) 10%, transparent); color: var(--text); font-size: 13px; line-height: 20px; }
+.install-done code { padding: 1px 6px; border-radius: 5px; background: var(--surface); box-shadow: inset 0 0 0 .5px var(--line-3); font-size: 12px; }
 @container (max-width: 938px) {
   .dp-split { display:block; }
   #dispatch-editor .dp-split nav { flex-direction:row; overflow-x:auto; position:sticky; top:0; z-index:1; padding:8px; border-bottom:1px solid var(--line-1); }
@@ -1451,6 +1489,7 @@ button.meta-chip:hover { background: var(--fill-strong); color: var(--text); }
   .q-page { padding-inline:12px; }
   .q-row { padding:12px; gap:12px; }
   .q-name { gap:6px; }
+  .install-row { padding: 12px 14px; }
 }
 @container (max-width: 700px) {
   .dp-model { grid-template-columns: 20px 70px minmax(0,1fr) minmax(0,1fr) 28px; padding-bottom:10px; border-bottom:1px solid var(--line-2); }

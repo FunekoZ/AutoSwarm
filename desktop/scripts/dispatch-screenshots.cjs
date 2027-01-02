@@ -55,6 +55,34 @@ function sample(report) {
   return report;
 }
 
+// The rows shown have their Windows commands whatever system this runs on; versions and output are examples.
+function sampleInstall(installers) {
+  const shown = {
+    copilot: {command:'winget install --id GitHub.Copilot --exact --accept-package-agreements --accept-source-agreements --disable-interactivity'},
+    dsh: {command:'npm install -g @deepseek-ai/dsh@latest', needs:'Node.js 24+'},
+    grok: {command:'irm https://x.ai/cli/install.ps1 | iex'}, kimi: {command:'irm https://code.kimi.com/kimi-code/install.ps1 | iex'},
+    nanobot: {command:'uv tool install nanobot-ai'}
+  };
+  for (const [id, value] of Object.entries(shown)) Object.assign(installers[id], {needs:''}, value);
+  const states = {
+    grok: {
+      state: 'running',
+      output: 'Downloading Grok Build CLI...\nVerifying SHA-256 checksum... OK\nExtracting binaries...\nUpdating user PATH...',
+      message: ''
+    },
+    hermes: { state: 'installed', output: 'Installed hermes 0.4.0\n', message: '' }
+  };
+  const versions = {
+    'claude-code': '2.1.0', codex: '0.118.0', cursor: '2026.10.0', opencode: '1.3.0',
+    hermes: '0.4.0', muse: '0.8.0', codebuddy: '1.4.0', antigravity: '1.12.0', jiuwen: '0.3.0'
+  };
+  const available = Object.fromEntries(Object.keys(installers).map(id => [
+    id,
+    Object.hasOwn(versions, id) ? { available: true, version: versions[id] } : { available: false, version: '' }
+  ]));
+  return { payload: { installers, states }, available };
+}
+
 async function render(language) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'autoswarm-readme-'));
   const prefs = path.join(scratch,'prefs'), home = path.join(scratch,'records');
@@ -71,18 +99,25 @@ async function render(language) {
   };
   const query = action => JSON.parse(execFileSync(interpreter, ['-m','autoswarm','desk',action],
     {env:{...env,PYTHONPATH:path.resolve(desktop,'../src')},cwd:scratch,windowsHide:true,encoding:'utf8'})).data;
-  const scene = {quota:sample(query('quota')), load:query('dispatch')};
+  const scene = {quota:sample(query('quota')), load:query('dispatch'), install:sampleInstall(query('install'))};
   let app;
   try {
     app = await electron.launch({args:[desktop],cwd:scratch,env});
     const page = await app.firstWindow(), win = await app.browserWindow(page);
     const errors=[];
     page.on('pageerror', e=>errors.push(e.message));
-    await until(()=>page.evaluate(async()=> (await window.desk?.initial())?.assistantSettings?.ready),'local control');
-    await win.evaluate((win, scene)=>win.webContents.ipc.handle('desk:dispatch', async (_,home,action)=>{
-      if (!Object.hasOwn(scene,action)) throw Error('Unexpected action '+action);
-      return scene[action];
-    }), scene);
+    await until(()=>page.evaluate(async()=> {
+      const init = await window.desk?.initial();
+      return Boolean(init?.assistantSettings?.ready && init?.available);
+    }),'local control');
+    await win.evaluate((win, scene)=>{
+      win.webContents.ipc.handle('desk:dispatch', async (_,home,action)=>{
+        if (!Object.hasOwn(scene,action)) throw Error('Unexpected action '+action);
+        return scene[action];
+      });
+      win.webContents.ipc.handle('desk:installers', async ()=> scene.install.payload);
+      win.webContents.ipc.handle('desk:install', async ()=> {});
+    }, scene);
     const shot = async (key,target=page) => {
       await page.evaluate(async()=>{await document.fonts.ready; await Promise.all([...document.images].map(i=>i.decode()));});
       await page.mouse.move(1,1);
@@ -115,18 +150,33 @@ async function render(language) {
     await widths('#dispatch-editor .dp-scroll');
     await page.setViewportSize({width:1280,height:704});
     await shot('roles');
+    const baseFrame = await page.evaluate(()=>window.desk.initial());
+    await win.evaluate((win, frame)=>win.webContents.send('desk:frame', frame), {...baseFrame, available:scene.install.available});
     await page.locator('aside [data-action="quota"]').click();
     await page.locator('.q-grid.has-monthly').waitFor();
+    await page.locator('[data-install="grok"][data-state="running"] .install-output').waitFor();
+    await page.locator('[data-install="hermes"][data-state="installed"]').waitFor();
     await widths('.quota-scroll');
-    const height = await page.evaluate(()=>Math.ceil(document.querySelector('.q-page').getBoundingClientRect().bottom)+12);
+    await page.setViewportSize({width:1440,height:976});
+    await page.locator('.conversation-scroll').evaluate(el=>{ el.scrollTop = 0; });
+    const height = await page.evaluate(()=>Math.ceil(document.querySelector('.q-usage').getBoundingClientRect().bottom)+22);
     assert.ok(height > 976, 'Expected the full quota and usage tables');
     await page.setViewportSize({width:1440,height});
+    await page.locator('.conversation-scroll').evaluate(el=>{ el.scrollTop = 0; });
     await shot('quota');
     await page.locator('main [data-action="quota-limits"]').click();
     await page.locator('#quota-limits [data-pool="opencode"]').first().waitFor();
     await widths('#quota-limits .dp-scroll');
     await page.setViewportSize({width:1440,height:1180});
     await shot('limits',page.locator('#quota-limits'));
+    await page.locator('#quota-limits [data-edit="close"]').click();
+    await page.locator('#quota-limits').waitFor({state:'hidden'});
+    await page.setViewportSize({width:1280,height:960});
+    await page.locator('.conversation-scroll').evaluate(el=>{ el.scrollTop = 0; });
+    const fullHeight = await page.evaluate(()=>Math.ceil(document.querySelector('.q-page').getBoundingClientRect().bottom)+48);
+    await page.setViewportSize({width:1280,height:fullHeight});
+    await page.locator('.conversation-scroll').evaluate(el=>{ el.scrollTop = 0; });
+    await shot('install', page.locator('#quota-installs'));
     assert.deepEqual(errors,[]);
     console.log(language+' screenshots and five widths passed');
   } finally {

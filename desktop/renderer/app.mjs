@@ -2,6 +2,7 @@ import { marked } from '../node_modules/marked/lib/marked.esm.js';
 import DOMPurify from '../node_modules/dompurify/dist/purify.es.mjs';
 import { project, providers, labels, count, taskTitle, logoFile } from './model.mjs';
 import { escape, quotaPage, handoffStatus, handoffDetails } from './personal.mjs';
+import { installSection, captureInstallView, restoreInstallView, patchInstallOutput } from './install.mjs';
 import { createEditor } from './dispatch-editor.mjs';
 import { createDemo } from '../electron/sample.mjs';
 import { combine, activity, turns } from './streams.mjs';
@@ -34,7 +35,7 @@ const settings = document.querySelector('#settings');
 const detail = document.querySelector('#detail');
 let data = { calls: {}, agents: {}, requests: {}, messages: {}, warnings: [] }, view = project(data);
 let selected = null, overview = true, expanded = new Set(), search = '', collapsed = false, assistantDockClosed = false;
-let personalPage = null, quotaState = {}, quotaEpoch = 0, openedOnce = false;
+let personalPage = null, quotaState = {}, quotaEpoch = 0, installState = {}, installEpoch = 0, openedOnce = false;
 const editorPane = document.createElement('section');
 editorPane.id = 'dispatch-editor';
 editorPane.setAttribute('aria-labelledby','subagents-title');
@@ -59,6 +60,19 @@ async function loadQuota() {
     if (epoch === quotaEpoch) quotaState = {report:quotaState.report, error:failure.message};
   }
   if (epoch === quotaEpoch && personalPage === 'quota') render();
+}
+async function loadInstallers(refresh = false) {
+  if (installState.loading || isDemo || browserPreview || !assistantSettings.ready || !desk.installers) return;
+  const epoch = ++installEpoch;
+  installState = { ...installState, loading: true, refreshing: refresh, error: '' };
+  render();
+  try {
+    const { installers, states } = await desk.installers(refresh);
+    if (epoch === installEpoch) installState = { installers, states: states || {} };
+  } catch (failure) {
+    if (epoch === installEpoch) installState = { ...installState, loading: false, refreshing: false, error: failure.message };
+  }
+  if (epoch === installEpoch && personalPage === 'quota') render();
 }
 const dockState = new Map();
 // The replacement represents the task in the dock. Keep both calls in
@@ -488,7 +502,7 @@ function render(follow = false) {
   const questionFocus = document.activeElement?.closest?.('.native-question-form');
   const focusedAnswer = questionFocus ? { key: questionFocus.dataset.questionCall + '/' + questionFocus.dataset.questionId, name: document.activeElement.name, value: document.activeElement.value, caret: document.activeElement.selectionStart } : null;
   const oldPane = document.querySelector('.conversation-scroll');
-  const stick = follow && oldPane && oldPane.scrollHeight - oldPane.scrollTop - oldPane.clientHeight < 40;
+  const stick = !personalPage && follow && oldPane && oldPane.scrollHeight - oldPane.scrollTop - oldPane.clientHeight < 40;
   // The private assistant reads like a chat (issue #86): at its latest message unless the user scrolled away,
   // and where the user left it when they come back.
   const page = pageOf(), assistant = assistantChat(page), returning = page !== shownPage;
@@ -505,6 +519,7 @@ function render(follow = false) {
   const focusedWorkspaceFilter = document.activeElement?.dataset?.workspaceProvider;
   const openDetails = [...app.querySelectorAll('details[open]')].map(el => el.dataset.key);
   const closedDetails = new Set([...app.querySelectorAll('details:not([open])')].map(el => el.dataset.key).filter(Boolean));
+  const installView = personalPage === 'quota' ? captureInstallView(app) : null;
   copies.clear(); copySeq = 0;
   app.classList.toggle('collapsed', collapsed);
   app.classList.toggle('worker-page', !!workerId);
@@ -522,7 +537,7 @@ function render(follow = false) {
     }
   } else {
     if (editorPane.isConnected) editor.reset();
-    app.innerHTML = `${workerId ? workerSidebar() : sidebar()}<main>${workerId && view.nodes.has(workerId) ? '' : header()}${browserPreview ? `<div class="preview-banner" role="status"><span>${t('浏览器预览 · 当前为示例数据，可切换会话、展开子任务查看')}</span><button data-action="settings">${t('连接真实记录 ↗')}</button></div>` : isDemo ? `<div class="preview-banner demo-banner" role="status"><span>${t('演示空间 · 示例数据，不连接真实 Agent，也不改动你的记录')}</span><button data-action="exit-demo">${t('退出演示，回到我的记录')}</button></div>` : ''}${status !== 'ready' ? `<div class="connection-banner ${status === 'error' ? 'error' : ''}" role="status">${escape(status === 'error' ? t(error) : t('正在读取本地记录…'))}<button data-action="reconnect">${t('重新连接')}</button></div>` : ''}${workerId && view.nodes.has(workerId) ? workerPage(view.nodes.get(workerId)) : personalPage === 'quota' ? quotaPage(quotaState, assistantSettings.ready) : composing ? newSessionPage() : overview ? overviewPage() : current() ? sessionPage(current()) : emptyPage()}</main>`;
+    app.innerHTML = `${workerId ? workerSidebar() : sidebar()}<main>${workerId && view.nodes.has(workerId) ? '' : header()}${browserPreview ? `<div class="preview-banner" role="status"><span>${t('浏览器预览 · 当前为示例数据，可切换会话、展开子任务查看')}</span><button data-action="settings">${t('连接真实记录 ↗')}</button></div>` : isDemo ? `<div class="preview-banner demo-banner" role="status"><span>${t('演示空间 · 示例数据，不连接真实 Agent，也不改动你的记录')}</span><button data-action="exit-demo">${t('退出演示，回到我的记录')}</button></div>` : ''}${status !== 'ready' ? `<div class="connection-banner ${status === 'error' ? 'error' : ''}" role="status">${escape(status === 'error' ? t(error) : t('正在读取本地记录…'))}<button data-action="reconnect">${t('重新连接')}</button></div>` : ''}${workerId && view.nodes.has(workerId) ? workerPage(view.nodes.get(workerId)) : personalPage === 'quota' ? quotaPage(quotaState, assistantSettings.ready, installSection(installState, available, assistantSettings.ready)) : composing ? newSessionPage() : overview ? overviewPage() : current() ? sessionPage(current()) : emptyPage()}</main>`;
   }
   const pane = document.querySelector('.conversation-scroll'); if (pane) pane.scrollTop = assistant && returning && assistantScroll.has(page) ? assistantScroll.get(page) : scroll;
   const dock = document.querySelector('.dock-body'); if (dock) dock.scrollTop = dockScroll;
@@ -530,6 +545,7 @@ function render(follow = false) {
   const pickerList = document.querySelector('.workspace-menu .menu-scroll'); if (pickerList) pickerList.scrollTop = pickerScroll;
   if (focusedWorkspaceFilter !== undefined) document.querySelector(`[data-workspace-provider="${CSS.escape(focusedWorkspaceFilter)}"]`)?.focus();
   for (const el of app.querySelectorAll('details')) { if (openDetails.includes(el.dataset.key)) el.open = true; else if (el.open && closedDetails.has(el.dataset.key)) el.open = false; }
+  if (installView) restoreInstallView(app, installView);
   for (const form of app.querySelectorAll('.native-question-form')) {
     const key = form.dataset.questionCall + '/' + form.dataset.questionId;
     const draft = questionDrafts.get(data.home + ':' + key);
@@ -1054,7 +1070,12 @@ document.addEventListener('click', async event => {
   if (openMenu && !event.target.closest('.menu-anchor')) { const inSettings = openMenu.startsWith('a-'); openMenu = null; inSettings ? renderSettings() : render(true); if (!button) return; }
   // Links in replies open in the side panel instead of leaving Desk.
   const link = event.target.closest('a[href], code[data-path]');
-  if (link) { event.preventDefault(); await preview.open(link.getAttribute('href') ?? link.dataset.path, linkBase(link), { here: !!link.closest('#preview') }); return; }
+  if (link) {
+    event.preventDefault();
+    if (link.hasAttribute('data-external') && desk.openExternal) desk.openExternal(link.getAttribute('href')).catch(failure => showToast(failure.message));
+    else await preview.open(link.getAttribute('href') ?? link.dataset.path, linkBase(link), { here: !!link.closest('#preview') });
+    return;
+  }
   if (!button) return;
   try {
     const leavingEditor = button.dataset.session || button.dataset.newWorkspace !== undefined ||
@@ -1173,7 +1194,12 @@ document.addEventListener('click', async event => {
       } catch (failure) { for (const id of calls) stopping.delete(id); showToast(failure.message); }
       render(); return;
     }
-    if (button.dataset.copy) { const text = copies.get(button.dataset.copy); if (text === undefined) return; await copyText(text); button.classList.add('copied'); button.innerHTML = icon('check'); showToast(t('已复制')); return; }
+    if (button.dataset.installAction) {
+      const provider = button.closest('[data-install]')?.dataset.install;
+      if (provider && desk.install) await desk.install(provider, button.dataset.installAction);
+      return;
+    }
+    if (button.dataset.copy || button.dataset.copyText !== undefined) { const text = button.dataset.copy ? copies.get(button.dataset.copy) : button.dataset.copyText; if (text === undefined) return; await copyText(text); button.classList.add('copied'); button.innerHTML = icon('check'); showToast(t('已复制')); return; }
     if (button.dataset.themeChoice) { await chooseTheme(button.dataset.themeChoice); return; }
     if (button.dataset.focusRequest) { document.getElementById(button.dataset.focusRequest)?.scrollIntoView({behavior:'smooth',block:'center'}); return; }
     if (button.dataset.window) return desk.window(button.dataset.window);
@@ -1196,8 +1222,13 @@ document.addEventListener('click', async event => {
       case 'worker-back': workerId = null; render(); break;
       case 'quota':
         personalPage = 'quota'; workerId = null; overview = false; composing = false; openMenu = null;
-        render(); loadQuota(); break;
+        render(); loadQuota(); loadInstallers(); break;
       case 'quota-refresh': loadQuota(); break;
+      case 'quota-installs': {
+        const section = document.getElementById('quota-installs');
+        section?.scrollIntoView(); section?.focus({ preventScroll: true }); break;
+      }
+      case 'installs-refresh': loadInstallers(true); break;
       case 'subagents':
         if (isDemo || browserPreview || !assistantSettings.ready) { showToast(t('请先连接本地记录目录')); break; }
         personalPage = 'subagents'; workerId = null; overview = false; composing = false; openMenu = null;
@@ -1313,13 +1344,13 @@ function receive(frame) {
     if (!view.sessions.some(s => s.id === selected)) selected = view.sessions[0]?.id;
   } else { status = frame.event; error = frame.message || ''; }
   if (changedHome || frame.event === 'connecting') {
-    personalPage = null; quotaEpoch++; quotaState = {}; editor.reset(); limitsEditor.reset();
-  } else if (personalPage === 'quota' && !priorAssistantSettings.ready && assistantSettings.ready) loadQuota();
+    personalPage = null; quotaEpoch++; quotaState = {}; installEpoch++; installState = {}; editor.reset(); limitsEditor.reset();
+  } else if (personalPage === 'quota' && !priorAssistantSettings.ready && assistantSettings.ready) { loadQuota(); loadInstallers(); }
   if (changedHome) { const pane=document.querySelector('.conversation-scroll'); if(pane)pane.scrollTop=0; }
   if (changedHome) { workspaceProvider = ''; pickerQuery = ''; sidebarExpansions = pickerExpansions = 0; }
   if (!openedOnce && frame.event === 'snapshot') {
     openedOnce = true;
-    if (frame.startQuota && !isDemo) { personalPage='quota'; overview=false; loadQuota(); }
+    if (frame.startQuota && !isDemo) { personalPage='quota'; overview=false; loadQuota(); loadInstallers(); }
   }
   render(!changedHome);
   if (changedHome || (!priorAssistantSettings.ready && assistantSettings.ready)) readWorkspaces();
@@ -1348,6 +1379,10 @@ async function start() {
   desk.onNavigate?.(navigate);
   desk.subscribe(receive);
   desk.onCatalog?.(({ provider, value }) => takeCatalog(provider, value));
+  desk.onInstalls?.(states => {
+    installState = { ...installState, states: states || {} };
+    if (personalPage === 'quota' && !patchInstallOutput(app, installState)) render();
+  });
   render();
   try { receive(await desk.initial()); }
   catch (failure) { status = 'error'; error = t('连接未能启动：{error}', { error: failure.message }); render(); }

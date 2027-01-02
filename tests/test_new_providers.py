@@ -48,7 +48,8 @@ class ProviderLaunchTests(unittest.TestCase):
             grok = home / '.grok/bin' / ('grok' + suffix)
             hermes = (local / 'hermes/bin' if os.name == 'nt' else home / '.hermes/bin') / ('hermes' + suffix)
             agy = local / 'agy/bin/agy.exe' if os.name == 'nt' else home / '.local/bin/agy'
-            for path in (grok, hermes, agy):
+            kimi = home / '.kimi-code/bin' / ('kimi' + suffix)
+            for path in (grok, hermes, agy, kimi):
                 path.parent.mkdir(parents=True)
                 path.write_text('')
             with patch('autoswarm.providers.shutil.which', return_value=None), patch('autoswarm.providers.Path.home', return_value=home), \
@@ -56,8 +57,9 @@ class ProviderLaunchTests(unittest.TestCase):
                 self.assertEqual(command_for('grok', {}), [str(grok)])
                 self.assertEqual(command_for('hermes', {}), [str(hermes)])
                 self.assertEqual(command_for('antigravity', {}), [str(agy)])
+                self.assertEqual(command_for('kimi', {}), [str(kimi)])
                 with self.assertRaises(SwarmError) as raised:
-                    command_for('kimi', {})
+                    command_for('dsh', {})
                 self.assertEqual(raised.exception.code, 'provider_unavailable')
                 # A command the user configured is used as given, never replaced by a guess.
                 with self.assertRaises(SwarmError):

@@ -39,6 +39,10 @@ Open **Subagent settings** in the sidebar to customize roles, choose models, edi
 
 ![Example subscription balances and seven days of sample token usage](docs/assets/personal/quota-en.png)
 
+Use **Install CLIs** on the **Quota and usage** page to install any of the 14 upstream CLIs with one click, using each vendor’s official install command.
+
+![Install CLIs section on the Quota and usage page showing sample uninstalled, running and newly installed CLIs](docs/assets/personal/install-en.png)
+
 [New Desk controls and setup](desktop/README.md) · [Example role configuration](docs/examples/dispatch.json)
 
 These features ship in the source on this repository’s `personal` branch. Use `https://github.com/FunekoZ/AutoSwarm.git` as the clone URL when following the upstream guide.

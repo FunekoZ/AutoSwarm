@@ -81,6 +81,23 @@
 
 接手方必须能保留原任务的权限限制。工具必须为当前请求返回明确的断额信号。HTTP 429、重试、取消和报错文字都不会单独触发接续。下表的 ACP 断额指当前请求返回 `-32003`，且工具已声明额度能力或同时返回额度池、计量项等可核实字段。不同版本未必会发出该信号。
 
+## 安装 CLI
+
+在「额度与用量」页面点顶部工具栏的「安装 CLI」，或向下滚动到页面底部的「安装 CLI」一节。
+
+页面原样列出每个 CLI 在本机运行的官方命令，并附官方说明链接。点「安装」后逐个执行，其余排队；排队中或正在安装时可以取消。安装完成后 Desk 会重新检测。
+
+![额度与用量页面中的安装 CLI 区域，使用示例数据展示未安装、正在安装和安装完成状态](../docs/assets/personal/install-zh.png)
+
+- **Node.js**　CodeBuddy（Node.js 18+）、DeepSeek Harness（Node.js 24+）以及 Windows 上的 OpenCode 通过 `npm` 安装。缺少对应版本的 Node.js 时，页面会禁用安装并给出下载链接。
+- **uv**　Nanobot 和 JiuwenSwarm 通过 `uv` 安装。缺少 `uv` 时，命令会先运行 `uv` 的官方安装命令，再安装对应 CLI。
+- **WinGet**　Windows 上的 Copilot CLI 优先用 WinGet，本机没有 WinGet 时改用 `npm`（需要 Node.js 22+）。
+- **Git for Windows**　Kimi Code 在 Windows 上首次启动前需要 Git for Windows。
+
+装好后需要自己在终端登录或完成首次配置，页面会在对应行给出运行命令（如 `claude`、`hermes setup`）。
+
+安装不会自动把 CLI 加进派发配置。需要参与自动派发时，先在[接入自己的订阅](#接入自己的订阅)里启用，再在「子智能体配置」里选用。Desk 不负责更新和卸载。
+
 ## 接入自己的订阅
 
 [示例配置](../docs/examples/dispatch.json)默认关闭外部工具，主智能体仅保留「与主智能体相同」，其余内置角色默认未勾选且候选模型为空。

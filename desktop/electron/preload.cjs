@@ -48,6 +48,13 @@ contextBridge.exposeInMainWorld('desk', {
     ipcRenderer.on('desk:catalog', listener);
     return () => ipcRenderer.removeListener('desk:catalog', listener);
   },
+  installers: refresh => ipcRenderer.invoke('desk:installers', refresh),
+  install: (provider, action) => ipcRenderer.invoke('desk:install', provider, action),
+  onInstalls: callback => {
+    const listener = (_, states) => callback(states);
+    ipcRenderer.on('desk:installs', listener);
+    return () => ipcRenderer.removeListener('desk:installs', listener);
+  },
   skills: () => ipcRenderer.invoke('desk:skills'),
   skillAgent: host => ipcRenderer.invoke('desk:skill-agent', host),
   skillInstall: host => ipcRenderer.invoke('desk:skill-install', host),

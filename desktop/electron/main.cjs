@@ -25,6 +25,7 @@ let background = process.argv.includes('--background');
 const i18n = require('./i18n.cjs');
 const userEnv = require('./user-env.cjs');
 const updates = require('./updates.cjs');
+const { createInstaller } = require('./cli-install.cjs');
 let updater;
 // Page zoom of the main window (Ctrl+= / Ctrl+- / Ctrl+0); the tray popup is another page and keeps 100%.
 const ZOOMS = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -304,6 +305,32 @@ function cli(args, input = '', home = controlHome, controller) {
     });
   });
 }
+async function readAgents(home) {
+  const { agents = [] } = await cli(['agents'], '', home);
+  availability.set(home, Object.fromEntries(agents.map(a => [a.provider, { available: !!a.available, version: a.version || '' }])));
+  if (home === controlHome) refresh();
+  return agents;
+}
+/** Agents again, with the PATH a new login would have: an installer's folder may be new there. */
+async function findAgents() {
+  const home = controlHome, current = runtime;
+  if (!home || !current) throw Error(i18n.t('请先连接本地记录目录'));
+  current.env = await userEnv.current(current.env, current.command, current.prefix);
+  return readAgents(home);
+}
+// CLIs the user installs from Desk. Reconnecting leaves a running install alone; quitting Desk cancels it.
+const installer = createInstaller({
+  start(provider) {
+    if (!runtime || !controlHome) throw Error(i18n.t('请先连接本地记录目录'));
+    return spawn(runtime.command, [...runtime.prefix, '-m', 'autoswarm', '--home', controlHome, 'desk', 'install', '--agent', provider], { env: runtime.env, windowsHide: true, stdio: ['pipe','pipe','pipe'] });
+  },
+  async verify(provider) {
+    const home = controlHome, agents = await findAgents();
+    ensureSkills(home).catch(() => { /* The Skill switch shows its own state. */ });
+    return agents.find(a => a.provider === provider);
+  },
+  changed(states) { if (win && !win.isDestroyed()) win.webContents.send('desk:installs', states); }
+});
 async function initializeControl(home, token) {
   if (demo || controlPromise || controlHome === home) return;
   controlPromise = (async () => {
@@ -322,10 +349,7 @@ async function initializeControl(home, token) {
     await cli(['config', '--capture-events', preferences.captureAll ? 'on' : 'auto'], '', home);
     if (token !== generation) return;
     controlHome = home; controlError = ''; save(); refresh();
-    const agents = availability.has(home) ? Promise.resolve() : cli(['agents'], '', home).then(result => {
-      availability.set(home, Object.fromEntries((result.agents || []).map(a => [a.provider, { available: !!a.available, version: a.version || '' }])));
-      if (token === generation) refresh();
-    }).catch(() => { /* Unknown availability keeps every provider selectable. */ });
+    const agents = availability.has(home) ? Promise.resolve() : readAgents(home).catch(() => { /* Unknown availability keeps every provider selectable. */ });
     agents.then(() => token === generation && ensureSkills(home)).catch(() => { /* Unknown status leaves the switch usable. */ });
   })();
   try { await controlPromise; }
@@ -730,6 +754,18 @@ app.whenReady().then(async () => {
     const model = value.model.trim(), effort = value.effort.trim();
     settings.session = { provider: value.provider, model, effort, workspace: value.workspace }; save();
     return cli(['desk','start','--agent',value.provider,'--cwd',value.workspace,'--input','-', ...attachArgs(value.attachments || []), ...(model ? ['--model',model] : []), ...(effort ? ['--effort',effort] : []), ...(typeof value.skill === 'boolean' ? ['--skill', value.skill ? 'on' : 'off'] : []), ...permissionArgs(), ...(value.permission ? ['--permission', value.permission] : [])], value.prompt, home, settings.binding.controller_id);
+  });
+  // CLI installs: how each one is installed here, and the installs of this Desk run.
+  handle('desk:installers', async refresh => {
+    if (demo || !controlHome || controlError) throw Error(controlError || i18n.t('请先连接本地记录目录'));
+    if (refresh === true) await findAgents();
+    return { installers: await cli(['desk', 'install']), states: installer.states() };
+  });
+  handle('desk:install', (provider, action) => {
+    if (demo || !controlHome || controlError) throw Error(controlError || i18n.t('请先连接本地记录目录'));
+    if (!PROVIDERS.includes(provider) || !['start', 'cancel'].includes(action)) throw Error(i18n.t('未知的 Agent'));
+    if (action === 'cancel') installer.cancel(provider);
+    else installer.install(provider);
   });
   handle('desk:skills', async () => {
     if (demo || !controlHome) throw Error(i18n.t('请先连接本地记录目录'));

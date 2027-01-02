@@ -46,7 +46,7 @@ The lead runs `autoswarm lead-transfer` to preview quota and candidates before l
 
 ## Quota and usage
 
-Open **Quota and usage** in the sidebar to compare balances, reset times and average usage rates for the current window. Gemini and Claude appear on separate Antigravity rows, Claude Code has its own entry, and a **Monthly** column appears when an active pool reports a monthly balance. Unconfigured platforms with no local usage are folded into a collapsible list. Only subscription readings determine the remaining balance—seven-day token totals come from local logs and never substitute for subscription quota.
+Open **Quota and usage** in the sidebar to compare balances, reset times and average usage rates for the current window. Gemini and Claude appear on separate Antigravity rows, Claude Code has its own entry, and a **Monthly** column appears when an active pool reports a monthly balance. Uninstalled CLIs and installed-but-unconfigured platforms with no local usage appear together in **Not installed or not configured** at the bottom of the page, along with their quota and usage source notes. Only subscription readings determine the remaining balance—seven-day token totals come from local logs and never substitute for subscription quota.
 
 ![Example subscription balances and seven days of sample token usage](../docs/assets/personal/quota-en.png)
 
@@ -97,11 +97,11 @@ Replacements must preserve the original permissions. A generic HTTP 429, a retry
 
 ## Install CLIs
 
-On the **Quota and usage** page, select **Install CLIs** in the top toolbar or scroll to the **Install CLIs** section at the bottom.
+On the **Quota and usage** page, select **Install CLIs** in the top toolbar or scroll to the **Not installed or not configured** section at the bottom. This single list combines uninstalled CLIs with installed platforms that are not configured and have no local usage.
 
-The page lists the exact official command that will run on this computer along with each vendor’s guide. Selecting **Install** runs one command at a time while others wait in queue. Queued or running installs can be cancelled. Desk checks installed CLIs again when an install finishes.
+Each uninstalled CLI shows the exact official command that will run on this computer along with the vendor’s guide. Selecting **Install** runs one command at a time while others wait in queue. Queued or running installs can be cancelled. Desk checks installed CLIs again when an install finishes. Installed but unconfigured platforms show their version and status only and do not participate in automatic dispatch.
 
-![Install CLIs section on the Quota and usage page showing sample uninstalled, running and newly installed CLIs](../docs/assets/personal/install-en.png)
+![Not installed or not configured list on the Quota and usage page showing sample uninstalled, running, newly installed and installed-but-unconfigured CLIs](../docs/assets/personal/install-en.png)
 
 - **Node.js** — CodeBuddy (Node.js 18+), DeepSeek Harness (Node.js 24+) and OpenCode on Windows install through `npm`. If the required Node.js version is missing, the page disables installation and links to the Node.js download page.
 - **uv** — Nanobot and JiuwenSwarm install through `uv`. When `uv` is missing, the command runs the official `uv` installer first and then installs the CLI.

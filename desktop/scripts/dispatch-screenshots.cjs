@@ -156,6 +156,8 @@ async function render(language) {
     await page.locator('.q-grid.has-monthly').waitFor();
     await page.locator('[data-install="grok"][data-state="running"] .install-output').waitFor();
     await page.locator('[data-install="hermes"][data-state="installed"]').waitFor();
+    await page.locator('[data-platform="cursor"].is-compact').waitFor();
+    assert.equal(await page.locator('details[data-key="quota-inactive-pools"], details[data-key="quota-inactive-usage"]').count(), 0);
     await widths('.quota-scroll');
     await page.setViewportSize({width:1440,height:976});
     await page.locator('.conversation-scroll').evaluate(el=>{ el.scrollTop = 0; });

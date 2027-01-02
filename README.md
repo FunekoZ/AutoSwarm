@@ -45,9 +45,9 @@ Open **Subagent settings** in the sidebar to customize roles, choose models, edi
 
 ![Example subscription balances and seven days of sample token usage](docs/assets/personal/quota-en.png)
 
-Use **Install CLIs** on the **Quota and usage** page to install any of the 14 upstream CLIs with one click, using each vendor’s official install command.
+The bottom of **Quota and usage** lists platforms that aren’t installed or configured. Install any of the 14 upstream CLIs there with one click, using each vendor’s official install command.
 
-![Install CLIs section on the Quota and usage page showing sample uninstalled, running and newly installed CLIs](docs/assets/personal/install-en.png)
+![Not installed or not configured list on the Quota and usage page showing sample uninstalled, running, newly installed and installed-but-unconfigured CLIs](docs/assets/personal/install-en.png)
 
 [New Desk controls and setup](desktop/README.md) · [Example role configuration](docs/examples/dispatch.json)
 

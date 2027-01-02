@@ -65,34 +65,9 @@ function usageDayCell(day, max, status) {
   return `<td><span title="${escape(day.date)} · ${num(day.tokens,0)}">${num(day.tokens,0)}</span><progress max="${max}" value="${day.tokens}"></progress></td>`;
 }
 
-function inactivePoolsSection(list) {
-  if (!list.length) return '';
-  const count = new Set(list.map(pool => pool.tool)).size;
-  return `<details class="q-more" data-key="quota-inactive-pools">
-    <summary>${icon('chevron')}<span>${t('未配置且无用量的平台（{count}）', { count })}</span></summary>
-    <div class="q-inactive-list">${list.map(pool => `<div class="q-inactive-item">
-      ${iconFor(pool.tool)}<div class="q-inactive-info"><b>${escape(pools[pool.id] || pool.id)}</b>
-      <div class="q-inactive-meta"><span class="q-status ${escape(pool.status)}">${escape(reason(pool.status))}</span>${sourceNote(pool)}</div></div>
-      <span class="q-empty">—</span>
-    </div>`).join('')}</div>
-  </details>`;
-}
-
-function inactiveUsageSection(list) {
-  if (!list.length) return '';
-  return `<details class="q-more" data-key="quota-inactive-usage">
-    <summary>${icon('chevron')}<span>${t('未配置且无用量的平台（{count}）', { count: list.length })}</span></summary>
-    <div class="q-inactive-list">${list.map(row => `<div class="q-inactive-item">
-      ${iconFor(row.tool)}<div class="q-inactive-info"><b>${escape(tools[row.tool] || row.tool)}</b>
-      <div class="q-inactive-meta">${usageStatusBadge(row.status, row.detail)}</div></div>
-      <span class="q-empty" title="${escape(row.status === 'unsupported' ? t('无可靠来源') : t('无可用读数'))}">—</span>
-    </div>`).join('')}</div>
-  </details>`;
-}
-
-function usageTable(active, inactive) {
+function usageTable(active) {
   const max = Math.max(1, ...active.flatMap(row => (row.daily || []).map(d => d.tokens || 0)));
-  const dates = active[0]?.daily || inactive[0]?.daily || [];
+  const dates = active[0]?.daily || [];
   const table = active.length ? `<div class="q-table"><table><thead><tr><th>${t('平台')}</th>${dates.map(d=>`<th>${escape(d.date.slice(5).replace('-', '/'))}</th>`).join('')}<th>${t('合计')}</th><th>${t('日均')}</th></tr></thead>
     <tbody>${active.map(row=>`<tr><th>${iconFor(row.tool)}${escape(tools[row.tool] || row.tool)}${usageStatusBadge(row.status, row.detail)}</th>
       ${(row.daily || []).map(day=>usageDayCell(day, max, row.status)).join('')}
@@ -100,18 +75,18 @@ function usageTable(active, inactive) {
       <td>${row.tokens_per_day == null ? '<span class="q-empty">—</span>' : num(row.tokens_per_day,0)}</td></tr>`).join('')}</tbody></table></div>`
     : `<p class="q-empty-state">${t('近 7 天暂无已配置或有记录的平台用量。')}</p>`;
   return `<section class="q-usage"><h2>${t('本机用量')} <small>${t('近 7 天 · Token')}</small></h2>
-    ${table}${inactiveUsageSection(inactive)}
+    ${table}
     <p>${t('仅统计本机日志。日均按有记录的完整日期计算，至少需要两天。横线表示无可用读数，不等于零。')}</p></section>`;
 }
 
-export function quotaPage({report, loading, error}, ready, extra = '') {
+export function quotaPage({report, loading, error}, ready, extra = () => '') {
   const controls = `<div class="q-actions">
     <span role="status">${!ready ? t('正在连接记录目录…') : loading ? t('正在查询额度与本机用量…') : report ? t('更新于 {time}',{time:date(report.checked_at)}) : ''}</span>
     <button type="button" class="small-button" data-action="quota-installs" ${ready?'':'disabled'}>${icon('download')}${t('安装 CLI')}</button>
     <button class="small-button" data-action="quota-limits" aria-haspopup="dialog" ${ready?'':'disabled'}>${icon('settings')}${t('额度停派线')}</button>
     <button class="small-button" data-action="quota-refresh" ${!ready || loading?'disabled':''}>${icon('reload')}${t('刷新')}</button>
   </div>`;
-  let body = '';
+  let body = '', platformInfo = null;
   if (report) {
     const allPools = report.pools || [];
     const allUsage = report.usage || [];
@@ -119,9 +94,27 @@ export function quotaPage({report, loading, error}, ready, extra = '') {
     for (const pool of allPools) if (pool.status !== 'unconfigured' || hasAnyWindow(pool)) activeTools.add(pool.tool);
     for (const row of allUsage) if (hasUsageData(row)) activeTools.add(row.tool);
     const activePools = allPools.filter(pool => activeTools.has(pool.tool));
-    const inactivePools = allPools.filter(pool => !activeTools.has(pool.tool));
     const activeUsage = allUsage.filter(row => activeTools.has(row.tool));
-    const inactiveUsage = allUsage.filter(row => !activeTools.has(row.tool));
+    const inactive = new Set();
+    const notes = {};
+    const addNote = (tool, html) => {
+      if (!html) return;
+      const id = providerKey(tool);
+      (notes[id] ||= []).push(html);
+    };
+    const seenUnsupported = new Set();
+    for (const pool of allPools) {
+      if (!activeTools.has(pool.tool)) inactive.add(providerKey(pool.tool));
+      if (!seenUnsupported.has(pool.tool)) {
+        const note = sourceNote(pool);
+        if (note) { seenUnsupported.add(pool.tool); addNote(pool.tool, note); }
+      }
+    }
+    for (const row of allUsage) {
+      if (!activeTools.has(row.tool)) inactive.add(providerKey(row.tool));
+      addNote(row.tool, usageStatusBadge(row.status, row.detail));
+    }
+    platformInfo = { inactive, notes };
     const showMonthly = activePools.some(pool => hasWindow(pool, 'monthly'));
     const hasUnsupportedSource = allPools.some(pool => pool.source === 'unsupported');
     const poolGrid = activePools.length ? `<div class="q-grid${showMonthly ? ' has-monthly' : ''}">
@@ -131,13 +124,13 @@ export function quotaPage({report, loading, error}, ready, extra = '') {
           ${windowCell(pool,'five_hour','stop_5h','5 小时')}${windowCell(pool,'weekly','stop_weekly','每周')}${showMonthly ? windowCell(pool,'monthly','stop_monthly','每月') : ''}</div>`).join('')}
       </div>` : `<p class="q-empty-state">${t('暂无已配置或有本机用量的平台。')}</p>`;
     body = `<section><h2>${t('套餐剩余额度')}</h2>
-      ${poolGrid}${inactivePoolsSection(inactivePools)}
+      ${poolGrid}
       <p>${t('按平台返回的重置时间计算本周期平均消耗。派发时会重新查询额度。')}${hasUnsupportedSource ? ' ' + t('无自动读数的平台仍可通过显式额度文件提供额度。') : ''}</p></section>
-      ${usageTable(activeUsage, inactiveUsage)}`;
+      ${usageTable(activeUsage)}`;
   }
   return `<div class="conversation-scroll quota-scroll"><div class="q-page">${controls}
     ${error ? `<p class="q-error" role="alert">${escape(error)}</p>` : ''}
-    ${body}${extra}
+    ${body}${extra(platformInfo)}
     </div></div>`;
 }
 

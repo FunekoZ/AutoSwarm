@@ -8,8 +8,9 @@ const HTTP_URL = /^https?:\/\//i;
 const logo = provider => `<img alt="" class="provider-logo" src="../assets/agents/${logoFile(provider)}">`;
 
 function providerOrder(installers) {
-  const known = Object.keys(providers).filter(id => Object.hasOwn(installers, id));
-  const extra = Object.keys(installers).filter(id => !Object.hasOwn(providers, id));
+  const keys = installers ? Object.keys(installers) : Object.keys(providers);
+  const known = Object.keys(providers).filter(id => keys.includes(id));
+  const extra = keys.filter(id => !Object.hasOwn(providers, id));
   return [...known, ...extra];
 }
 
@@ -35,15 +36,20 @@ function rowControls(id, name, entry, state, ready) {
   if (state === 'failed') {
     return `${guide}<button type="button" class="small-button" data-install-action="start" aria-label="${escape(t('重试安装 {agent}', { agent: name }))}" ${!ready || entry.needs ? 'disabled' : ''}>${t('重试')}</button>`;
   }
-  return `${guide}<button type="button" class="small-button" data-install-action="start" aria-label="${escape(t('安装 {agent}', { agent: name }))}" ${!ready || entry.needs ? 'disabled' : ''}>${t('安装')}</button>`;
+  return `<span class="install-status">${t('未安装')}</span>${guide}<button type="button" class="small-button" data-install-action="start" aria-label="${escape(t('安装 {agent}', { agent: name }))}" ${!ready || entry.needs ? 'disabled' : ''}>${t('安装')}</button>`;
 }
 
-function installRow(id, entry, statusEntry, avail, ready) {
+function platformIdentity(id, name, version, notes) {
+  const notesHtml = notes?.length ? `<div class="install-notes">${notes.join('')}</div>` : '';
+  return `<div class="install-name">${logo(id)}<div class="install-identity"><div class="install-title"><b>${escape(name)}</b>${version ? `<span class="install-version">${escape(version)}</span>` : ''}</div>${notesHtml}</div></div>`;
+}
+
+function installRow(id, entry, statusEntry, avail, ready, notes) {
   const name = providers[id] || id;
   const state = statusEntry?.state || '';
   const output = statusEntry?.output || '';
   const message = statusEntry?.message || '';
-  const version = state === 'installed' && avail?.version ? `<span class="install-version">${escape(avail.version)}</span>` : '';
+  const version = state === 'installed' && avail?.version ? avail.version : '';
   const firstRun = entry.first_run || id;
   const commandBlock = state === 'installed' ? '' : `<div class="install-cmd"><code>${escape(entry.command || '')}</code><button type="button" class="action-icon" data-copy-text="${escape(entry.command || '')}" title="${t('复制')}" aria-label="${escape(t('复制 {agent} 安装命令', { agent: name }))}">${icon('copy')}</button></div>`;
   const needsBlock = entry.needs && state !== 'installed'
@@ -61,16 +67,26 @@ function installRow(id, entry, statusEntry, avail, ready) {
     const doneText = t('安装完成。首次使用前，在终端运行 {command}，登录或完成配置。', { command: `<code>${escape(firstRun)}</code>` });
     stateBody = `<div class="install-done" role="status"><span>${doneText}</span><button type="button" class="action-icon" data-copy-text="${escape(firstRun)}" title="${t('复制')}" aria-label="${escape(t('复制 {agent} 启动命令', { agent: name }))}">${icon('copy')}</button></div>`;
   }
-  return `<div class="install-row" data-install="${escape(id)}" data-state="${escape(state)}">
+  return `<div class="install-row" data-platform="${escape(id)}" data-install="${escape(id)}" data-state="${escape(state)}">
     <div class="install-head">
-      <div class="install-name">${logo(id)}<b>${escape(name)}</b>${version}</div>
+      ${platformIdentity(id, name, version, notes)}
       <div class="install-controls">${rowControls(id, name, entry, state, ready)}</div>
     </div>
     ${commandBlock}${needsBlock}${stateBody}
   </div>`;
 }
 
-export function installSection({ installers = null, states = {}, loading = false, refreshing = false, error = '' } = {}, available = null, ready = false) {
+function unconfiguredRow(id, avail, notes) {
+  const name = providers[id] || id;
+  return `<div class="install-row is-compact" data-platform="${escape(id)}">
+    <div class="install-head">
+      ${platformIdentity(id, name, avail?.version || '', notes)}
+      <div class="install-controls"><span class="install-status">${t('未配置')}</span></div>
+    </div>
+  </div>`;
+}
+
+export function installSection({ installers = null, states = {}, loading = false, refreshing = false, error = '' } = {}, available = null, ready = false, platformInfo = null) {
   const ordered = installers ? providerOrder(installers) : [];
   const installedCount = available ? ordered.filter(id => available[id]?.available).length : 0;
   const statusText = !ready ? ''
@@ -79,19 +95,25 @@ export function installSection({ installers = null, states = {}, loading = false
     : loading && !installers ? t('正在读取安装命令…')
     : installers ? t('已安装 {installed}/{total}', { installed: installedCount, total: ordered.length }) : '';
   const head = `<div class="install-section-head">
-    <h2 id="installs-title">${t('安装 CLI')}${statusText ? ` <small role="status">${escape(statusText)}</small>` : ''}</h2>
+    <h2 id="installs-title">${t('未安装或未配置的平台')}${statusText ? ` <small role="status">${escape(statusText)}</small>` : ''}</h2>
     <button type="button" class="small-button" data-action="installs-refresh" ${!ready || loading || refreshing ? 'disabled' : ''}>${icon('reload')}${t('重新检测')}</button>
   </div>`;
-  const intro = `<p class="install-intro">${t('点「安装」会在本机运行下面列出的官方命令。一次装一个，其余排队。装好后 Desk 会重新检测。')}</p>`;
+  const intro = `<p class="install-intro">${t('没安装的平台，点「安装」会在本机运行所列的官方命令，一次装一个，其余排队。已安装但未配置的平台不参与自动派发。')}</p>`;
   let body = '';
   if (ready && available == null) {
     body = `<p class="q-empty-state" role="status">${t('正在检测本机已安装的 CLI…')}</p>`;
   } else if (installers && available != null) {
-    // Rows installed in this Desk run stay in the list so the first-run command remains visible.
-    const rows = ordered.filter(id => !available[id]?.available || !!states[id]?.state);
-    body = rows.length
-      ? `<div class="install-list">${rows.map(id => installRow(id, installers[id], states[id], available[id], ready)).join('')}</div>`
-      : `<p class="q-empty-state">${t('支持的 CLI 都已安装。')}</p>`;
+    const notes = platformInfo?.notes || {};
+    // Uninstalled platforms and rows active/completed in this Desk run stay first in fixed order.
+    const installRows = ordered.filter(id => !available[id]?.available || !!states[id]?.state);
+    const unconfiguredRows = platformInfo
+      ? ordered.filter(id => available[id]?.available && !states[id]?.state && platformInfo.inactive.has(id))
+      : [];
+    if (installRows.length || unconfiguredRows.length) {
+      body = `<div class="install-list">${installRows.map(id => installRow(id, installers[id], states[id], available[id], ready, notes[id])).join('')}${unconfiguredRows.map(id => unconfiguredRow(id, available[id], notes[id])).join('')}</div>`;
+    } else if (platformInfo) {
+      body = `<p class="q-empty-state">${t('支持的平台都已安装并配置。')}</p>`;
+    }
   }
   return `<section class="install-section" id="quota-installs" tabindex="-1" aria-labelledby="installs-title">${head}${intro}${error ? `<p class="q-error" role="alert">${escape(error)}</p>` : ''}${body}</section>`;
 }

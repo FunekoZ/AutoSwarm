@@ -558,7 +558,7 @@ function render(follow = false) {
     canvas.update({ view, data, now: nowMs(), ready: isDemo || status === 'ready', demo: isDemo });
   } else {
     if (editorPane.isConnected) editor.reset();
-    app.innerHTML = `${workerId ? workerSidebar() : sidebar()}<main>${workerId && view.nodes.has(workerId) ? '' : header()}${banners()}${workerId && view.nodes.has(workerId) ? workerPage(view.nodes.get(workerId)) : personalPage === 'quota' ? quotaPage(quotaState, assistantSettings.ready, installSection(installState, available, assistantSettings.ready)) : composing ? newSessionPage() : overview ? overviewPage() : current() ? sessionPage(current()) : emptyPage()}</main>`;
+    app.innerHTML = `${workerId ? workerSidebar() : sidebar()}<main>${workerId && view.nodes.has(workerId) ? '' : header()}${banners()}${workerId && view.nodes.has(workerId) ? workerPage(view.nodes.get(workerId)) : personalPage === 'quota' ? quotaPage(quotaState, assistantSettings.ready, info => installSection(installState, available, assistantSettings.ready, info)) : composing ? newSessionPage() : overview ? overviewPage() : current() ? sessionPage(current()) : emptyPage()}</main>`;
   }
   const pane = document.querySelector('.conversation-scroll'); if (pane) pane.scrollTop = assistant && returning && assistantScroll.has(page) ? assistantScroll.get(page) : scroll;
   const dock = document.querySelector('.dock-body'); if (dock) dock.scrollTop = dockScroll;

@@ -45,9 +45,9 @@ Desk「私人助理」页的「画布」把会话和子任务画在一张图上�
 
 ![使用示例数据展示订阅额度和近七天本机用量](docs/assets/personal/quota-zh.png)
 
-在「额度与用量」页面里的「安装 CLI」可以一键安装上游支持的 14 个 CLI，运行的是各厂商的官方命令。
+「额度与用量」页面底部列出未安装或未配置的平台。上游支持的 14 个 CLI 都可以在这里一键安装，运行的是各厂商的官方命令。
 
-![额度与用量页面中的安装 CLI 区域，使用示例数据展示未安装、正在安装和安装完成状态](docs/assets/personal/install-zh.png)
+![额度与用量页面中的「未安装或未配置的平台」列表，使用示例数据展示未安装、正在安装、安装完成和已安装未配置状态](docs/assets/personal/install-zh.png)
 
 [查看新增界面和配置方法](desktop/README.zh-CN.md) · [角色配置示例](docs/examples/dispatch.json)
 

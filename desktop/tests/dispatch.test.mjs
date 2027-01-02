@@ -7,6 +7,7 @@ import agents from '../renderer/agents.json' with { type: 'json' };
 import EN from '../renderer/locale-en.json' with { type: 'json' };
 import { setLanguage, t } from '../renderer/i18n.mjs';
 import { tools, pools, reason, quotaPage } from '../renderer/personal.mjs';
+import { installSection } from '../renderer/install.mjs';
 import { choices } from '../renderer/dispatch-picker.mjs';
 import { effortDisabled, applyModelField, resetLimitsDefaults, models, limitsPane, previewPane,
   nextPriority, removeCandidate, findEnabledWithoutModels } from '../renderer/dispatch-editor.mjs';
@@ -298,7 +299,7 @@ test('previewPane renders unsupported_effort, unconfigured and new tool names in
   assert.equal(reason('unsupported_effort'), 'Unsupported effort');
 });
 
-test('quotaPage collapses unconfigured zero-usage platforms, shows monthly only when present, and distinguishes source/usage states and dash vs zero', () => {
+test('quotaPage omits collapsible inactive bars, shows monthly only when present, merges uninstalled/unconfigured list and notes, and distinguishes dash vs zero', () => {
   const now = 1798850000;
   const allPools = EXPECTED_POOLS.map(id => {
     const tool = (id === 'gemini' || id === '3p') ? 'agy' : id;
@@ -329,23 +330,61 @@ test('quotaPage collapses unconfigured zero-usage platforms, shows monthly only 
     if (tool === 'claude') return makeUsage('claude', { status: 'no_data' });
     if (tool === 'opencode') return makeUsage('opencode', { status: 'unsupported', detail: 'cursor_no_local_token_usage' });
     if (tool === 'cursor') {
-      // Unconfigured in dispatch, but has local usage -> stays visible!
+      // Unconfigured in dispatch, but has local usage -> stays in active tables!
       return makeUsage('cursor', { status: 'available', daily: makeDays([null, null, null, null, null, 0, 0]), total_tokens: 0 });
     }
+    if (tool === 'hermes') return makeUsage('hermes', { status: 'no_data', detail: 'hermes_call_logs_only' });
+    if (tool === 'dsh') return makeUsage('dsh', { status: 'no_data', detail: 'dsh_compressed_logs_require_python_314' });
     return makeUsage(tool, { status: tool === 'muse' ? 'unsupported' : 'no_data' });
   });
 
+  const installers = Object.fromEntries(Object.keys(agents.names).map(id => [
+    id, { command: `install-${id}`, guide: `https://example.com/${id}`, first_run: id, needs: '' }
+  ]));
+  // cursor is uninstalled despite having historical local usage; muse & nanobot are installed but unconfigured;
+  // codex, antigravity, claude-code, opencode are installed and active; hermes finished installing in this run.
+  const available = Object.fromEntries(Object.keys(agents.names).map(id => [
+    id,
+    ['codex', 'antigravity', 'claude-code', 'opencode', 'muse', 'nanobot', 'hermes'].includes(id)
+      ? { available: true, version: '1.0.0' }
+      : { available: false, version: '' }
+  ]));
+  const states = { hermes: { state: 'installed', output: 'ok', message: '' } };
+
   setLanguage('zh');
-  const html = quotaPage({ report: { checked_at: now, pools: allPools, usage: allUsage } }, true);
+  const html = quotaPage(
+    { report: { checked_at: now, pools: allPools, usage: allUsage } },
+    true,
+    info => installSection({ installers, states }, available, true, info)
+  );
 
   // Without any active monthly reading, monthly column takes no space.
   assert.doesNotMatch(html, /has-monthly/);
   assert.doesNotMatch(html, /<span>每月<\/span>/);
-  // Active tools: codex, agy (2 pools), claude, opencode (configured), cursor (unconfigured but has 0-token usage reading) = 5 tools / 6 pools.
-  // Remaining 9 tools (copilot, muse, codebuddy, hermes, nanobot, dsh, grok, kimi, jiuwen) are collapsed!
-  assert.match(html, /未配置且无用量的平台（9）/);
-  assert.match(html, /data-key="quota-inactive-pools"/);
-  assert.match(html, /data-key="quota-inactive-usage"/);
+  // Old collapsible sections are gone.
+  assert.doesNotMatch(html, /quota-inactive-pools/);
+  assert.doesNotMatch(html, /quota-inactive-usage/);
+  assert.doesNotMatch(html, /未配置且无用量的平台/);
+  // Merged section title and copy.
+  assert.match(html, /未安装或未配置的平台/);
+  assert.match(html, /已安装 7\/14/);
+  // Uninstalled platform with historical usage (cursor) still appears as an install row with install button.
+  assert.match(html, /data-platform="cursor" data-install="cursor" data-state=""[\s\S]*?未安装[\s\S]*?data-install-action="start"/);
+  // Installed-but-unconfigured platforms (muse, nanobot) appear once as compact rows with no button/command and carry merged notes.
+  assert.equal((html.match(/data-platform="muse"/g) || []).length, 1);
+  assert.match(html, /is-compact" data-platform="muse"[\s\S]*?无可靠来源[\s\S]*?未配置/);
+  assert.doesNotMatch(html, /data-install="muse"/);
+  assert.match(html, /is-compact" data-platform="nanobot"[\s\S]*?无自动读数[\s\S]*?无记录[\s\S]*?未配置/);
+  // Notes also appear on uninstalled rows (dsh tooltip, hermes tooltip).
+  assert.match(html, /data-install="dsh"[\s\S]*?DeepSeek Harness 压缩日志需要 Python 3\.14\+/);
+  assert.match(html, /data-install="hermes" data-state="installed"[\s\S]*?仅统计 Hermes 写入的调用日志/);
+  // Order: uninstalled + installed-this-run rows (cursor, hermes, kimi...) appear BEFORE installed-unconfigured rows (muse, nanobot).
+  assert.ok(html.indexOf('data-platform="hermes"') < html.indexOf('data-platform="muse"'));
+  assert.ok(html.indexOf('data-platform="kimi"') < html.indexOf('data-platform="muse"'));
+  // Installed and active platforms (codex, antigravity, claude-code, opencode) are not listed in #quota-installs.
+  for (const id of ['codex', 'antigravity', 'claude-code', 'opencode']) {
+    assert.doesNotMatch(html, new RegExp(`data-platform="${id}"`));
+  }
   // OpenCode has source=unsupported and no window -> shows "无自动读数" and explicit-file footnote.
   assert.match(html, /无自动读数/);
   assert.match(html, /无自动读数的平台仍可通过显式额度文件提供额度。/);
@@ -358,6 +397,28 @@ test('quotaPage collapses unconfigured zero-usage platforms, shows monthly only 
   assert.match(html, /<td><span class="q-empty" title="2027-01-03 · 无可用读数">—<\/span><\/td>/);
   assert.match(html, /<td><b>0<\/b><\/td>/); // cursor's total_tokens === 0 is shown as 0, not —.
   assert.match(html, /横线表示无可用读数，不等于零。/);
+
+  // Antigravity with two unconfigured pools (gemini + 3p) still produces a single platform row when installed & unconfigured.
+  const agyInactivePools = allPools.map(p => p.tool === 'agy' ? makePool(p.id, 'agy') : p);
+  const agyInactiveUsage = allUsage.map(u => u.tool === 'agy' ? makeUsage('agy') : u);
+  const agyHtml = quotaPage(
+    { report: { checked_at: now, pools: agyInactivePools, usage: agyInactiveUsage } },
+    true,
+    info => installSection({ installers }, available, true, info)
+  );
+  assert.equal((agyHtml.match(/data-platform="antigravity"/g) || []).length, 1);
+  assert.match(agyHtml, /is-compact" data-platform="antigravity"[\s\S]*?未配置/);
+
+  // When report is missing and all platforms are installed, render neither a list nor the "all configured" message.
+  const allInstalled = Object.fromEntries(Object.keys(agents.names).map(id => [id, { available: true, version: '1.0.0' }]));
+  const pendingHtml = quotaPage({ loading: true }, true, info => installSection({ installers }, allInstalled, true, info));
+  assert.doesNotMatch(pendingHtml, /install-list/);
+  assert.doesNotMatch(pendingHtml, /支持的平台都已安装并配置。/);
+
+  // When report arrived and every platform is installed & active, show the completed empty state.
+  const allActivePools = EXPECTED_POOLS.map(id => makePool(id, (id === 'gemini' || id === '3p') ? 'agy' : id, { billing: 'metered', enabled: true, status: 'metered' }));
+  const doneHtml = quotaPage({ report: { checked_at: now, pools: allActivePools, usage: allUsage } }, true, info => installSection({ installers }, allInstalled, true, info));
+  assert.match(doneHtml, /支持的平台都已安装并配置。/);
 
   // Explicit quota file gives copilot a monthly window -> monthly column appears with stop_monthly!
   // Also verify left === 0 triggers .below even when stop_monthly === 0 (matches backend dispatch._quota).
@@ -374,29 +435,32 @@ test('quotaPage collapses unconfigured zero-usage platforms, shows monthly only 
           monthly: { left: 0, reset: now + 864000, percent_per_hour: null }
         })
       : pool);
-  const monthlyHtml = quotaPage({ report: { checked_at: now, pools: withMonthlyPools, usage: allUsage } }, true);
+  const monthlyHtml = quotaPage({ report: { checked_at: now, pools: withMonthlyPools, usage: allUsage } }, true, info => installSection({ installers, states }, available, true, info));
   assert.match(monthlyHtml, /q-grid has-monthly/);
   assert.match(monthlyHtml, /<span>每月<\/span>/);
   assert.match(monthlyHtml, /73\.5%/);
   assert.match(monthlyHtml, /停派线 7%/);
   assert.match(monthlyHtml, /q-window below[\s\S]*?<strong>0%<\/strong>/);
-  assert.match(monthlyHtml, /未配置且无用量的平台（7）/);
 
   // English rendering uses EN translations cleanly.
   setLanguage('en');
-  const enHtml = quotaPage({ report: { checked_at: now, pools: withMonthlyPools, usage: allUsage } }, true);
+  const enHtml = quotaPage({ report: { checked_at: now, pools: withMonthlyPools, usage: allUsage } }, true, info => installSection({ installers, states }, available, true, info));
   assert.match(enHtml, /<span>Monthly<\/span>/);
-  assert.match(enHtml, /Unconfigured platforms with no usage \(7\)/);
+  assert.match(enHtml, /Not installed or not configured/);
+  assert.match(enHtml, /Not installed/);
+  assert.match(enHtml, /Not configured/);
   assert.match(enHtml, /No auto reader/);
   assert.match(enHtml, /No reliable source/);
   assert.match(enHtml, /No data/);
   assert.match(enHtml, /Partial data/);
   assert.match(enHtml, /not zero/);
+  const enDoneHtml = quotaPage({ report: { checked_at: now, pools: allActivePools, usage: allUsage } }, true, info => installSection({ installers }, allInstalled, true, info));
+  assert.match(enDoneHtml, /All supported platforms are installed and configured\./);
 });
 
-test('every t() Chinese key used by dispatch, quota and canvas renderer modules has an English translation', () => {
+test('every t() Chinese key used by dispatch, quota, install and canvas renderer modules has an English translation', () => {
   setLanguage('en');
-  const files = ['personal.mjs', 'dispatch-editor.mjs', 'dispatch-picker.mjs', 'canvas.mjs'];
+  const files = ['personal.mjs', 'install.mjs', 'dispatch-editor.mjs', 'dispatch-picker.mjs', 'canvas.mjs'];
   const missing = [];
   for (const name of files) {
     const src = fs.readFileSync(path.join(desktopDir, 'renderer', name), 'utf8');

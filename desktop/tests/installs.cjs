@@ -62,6 +62,7 @@ let app;
     await win.evaluate(win => { win.webContents.ipc.removeHandler('desk:dispatch'); win.finishQuota(); });
     await page.locator('.q-usage').waitFor();
     assert.ok(Math.abs(await top() - before) < 2, `The install section moved from ${before} to ${await top()}`);
+    assert.equal(await page.locator('details[data-key="quota-inactive-pools"], details[data-key="quota-inactive-usage"]').count(), 0);
     assert.equal(await page.locator('main [data-install]').count(), 14);
     assert.match(await row('dsh').innerText(), /npm install -g @deepseek-ai\/dsh/);
     assert.match(await row('claude-code').innerText(), /https:\/\/claude\.ai\/install\./);
@@ -113,6 +114,48 @@ let app;
     await page.locator('main [data-action="installs-refresh"]').click();
     await page.locator('main [data-action="installs-refresh"]:enabled').waitFor();
     assert.equal(await row('dsh').getAttribute('data-state'), 'installed');
+
+    // Merged list checks: installed-but-unconfigured platforms appear once without buttons (even Antigravity with 2 pools),
+    // and an uninstalled platform with historical local usage still keeps its Install button.
+    command(bin, 'muse', [process.execPath, version, '0.9.0']);
+    command(bin, 'agy', [process.execPath, version, '1.2.0']);
+    await page.locator('main [data-action="installs-refresh"]').click();
+    await page.locator('main [data-action="installs-refresh"]:enabled').waitFor();
+    await win.evaluate(win => win.webContents.ipc.handle('desk:dispatch', async (_, __, action) => {
+      if (action !== 'quota') throw Error('Unexpected action ' + action);
+      const days = [{ date: '2027-01-01', tokens: 600 }, { date: '2027-01-02', tokens: 600 }];
+      return {
+        checked_at: 1798850000,
+        pools: [
+          { id: 'muse', tool: 'muse', billing: null, enabled: false, status: 'unconfigured', source: 'unsupported', limits: { stop_5h: 1, stop_weekly: 1, stop_monthly: 1 } },
+          { id: 'gemini', tool: 'agy', billing: null, enabled: false, status: 'unconfigured', source: 'antigravity_cli', limits: { stop_5h: 1, stop_weekly: 1 } },
+          { id: '3p', tool: 'agy', billing: null, enabled: false, status: 'unconfigured', source: 'antigravity_cli', limits: { stop_5h: 1, stop_weekly: 1 } },
+          { id: 'grok', tool: 'grok', billing: null, enabled: false, status: 'unconfigured', source: 'unsupported', limits: { stop_5h: 1, stop_weekly: 1, stop_monthly: 1 } }
+        ],
+        usage: [
+          { tool: 'muse', status: 'unsupported', daily: [], total_tokens: null, tokens_per_day: null },
+          { tool: 'agy', status: 'no_data', daily: [], total_tokens: null, tokens_per_day: null },
+          { tool: 'grok', status: 'available', daily: days, total_tokens: 1200, tokens_per_day: 600 }
+        ]
+      };
+    }));
+    await page.locator('main [data-action="quota-refresh"]').click();
+    await page.locator('main [data-action="quota-refresh"]:enabled').waitFor();
+    await page.locator('main [data-platform="muse"].is-compact').waitFor();
+    assert.equal(await page.locator('details[data-key="quota-inactive-pools"], details[data-key="quota-inactive-usage"]').count(), 0);
+    assert.equal(await page.locator('main [data-platform="muse"]').count(), 1);
+    assert.equal(await page.locator('main [data-platform="muse"] [data-install-action]').count(), 0);
+    assert.match(await page.locator('main [data-platform="muse"]').innerText(), /0\.9\.0[\s\S]*未配置/);
+    assert.equal(await page.locator('main [data-platform="antigravity"]').count(), 1);
+    assert.equal(await page.locator('main [data-platform="antigravity"] [data-install-action]').count(), 0);
+    assert.match(await page.locator('main [data-platform="antigravity"]').innerText(), /1\.2\.0[\s\S]*未配置/);
+    assert.match(await page.locator('.q-usage tbody').innerText(), /Grok Build/);
+    assert.equal(await row('grok').locator('[data-install-action="start"]').isEnabled(), true);
+    const order = await page.locator('#quota-installs [data-platform]').evaluateAll(nodes => nodes.map(n => n.dataset.platform));
+    assert.ok(order.indexOf('dsh') < order.indexOf('muse'), 'Installed-this-run row stays before unconfigured rows');
+    assert.ok(order.indexOf('grok') < order.indexOf('muse'), 'Uninstalled rows stay before unconfigured rows');
+    await win.evaluate(win => win.webContents.ipc.removeHandler('desk:dispatch'));
+
     assert.ok(await page.evaluate(() => window.desk.install('unknown', 'start').then(() => false, () => true)));
     await page.evaluate(() => window.desk.demo());
     await page.locator('.demo-banner').waitFor();

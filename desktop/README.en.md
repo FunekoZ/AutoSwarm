@@ -4,6 +4,20 @@
 
 [简体中文](README.md) · [Back to the overview](../README.en.md)
 
+## Task canvas
+
+**Canvas** follows **Chat** and **Trace** on the **Assistant** page. It lays out main conversations from left to right by start time, with subtasks to the right of the task that assigned them, so you can see what is running and who assigned what.
+
+![Three sample conversations: finished feedback sorting, a comparison view with a quota handoff, and eight page checks sharing one card](../docs/assets/FunekoZ/canvas-en.png)
+
+- **Filters**: show all or active tasks, over a range from 24 hours to 30 days. Click a date on the ruler to go to that day.
+- **Lines**: same-provider assignments, cross-provider assignments, quota handoffs and agent messages each have their own style. Messages show for the selected task by default.
+- **Groups**: six or more subtasks of one task, none with subtasks of its own, share one card. Click it to open them.
+- **Moving the view**: scroll to zoom, Shift + scroll to move sideways, and drag an empty area, the middle button or Space + drag to pan.
+- **Arranging**: drag a card, hold Shift to take its subtasks along, or drag a group by its title. Positions are saved on this computer; **Arrange** restores the automatic layout.
+- **Inspecting**: click a card for its prompt, last reply, related tasks and messages. Double-click to open the session or task.
+- **Keyboard**: arrow keys move between cards, Enter selects, `+` and `-` zoom, `0` fits everything, `L` goes to the latest work and `Esc` closes the details.
+
 ## Subagent settings
 
 Open **Subagent settings** directly below **Quota and usage** in the sidebar. Start with Lead, Routine tasks, Frontend & docs and Mechanical tasks, or add your own roles.
@@ -74,20 +88,6 @@ The usage table reads local logs and SQLite databases. Incomplete or capped scan
 | Grok Build (`grok`) | `updates.jsonl` (`$GROK_HOME/sessions`) | Counts `turn_completed` usage, not context size |
 | Kimi Code (`kimi`) | `wire.jsonl` (`$KIMI_CODE_HOME/sessions` and legacy `$KIMI_SHARE_DIR`) | Deduplicates step and usage records |
 | JiuwenSwarm (`jiuwen`) | `history.jsonl` (`$JIUWENSWARM_DATA_DIR/agent/sessions`) | Reads `chat.usage_summary` |
-
-## Task canvas
-
-**Canvas** follows **Chat** and **Trace** on the **Assistant** page. It lays out main conversations from left to right by start time, with subtasks to the right of the task that assigned them, so you can see what is running and who assigned what.
-
-![Three sample conversations: finished feedback sorting, a comparison view with a quota handoff, and eight page checks sharing one card](../docs/assets/FunekoZ/canvas-en.png)
-
-- **Filters**: show all or active tasks, over a range from 24 hours to 30 days. Click a date on the ruler to go to that day.
-- **Lines**: same-provider assignments, cross-provider assignments, quota handoffs and agent messages each have their own style. Messages show for the selected task by default.
-- **Groups**: six or more subtasks of one task, none with subtasks of its own, share one card. Click it to open them.
-- **Moving the view**: scroll to zoom, Shift + scroll to move sideways, and drag an empty area, the middle button or Space + drag to pan.
-- **Arranging**: drag a card, hold Shift to take its subtasks along, or drag a group by its title. Positions are saved on this computer; **Arrange** restores the automatic layout.
-- **Inspecting**: click a card for its prompt, last reply, related tasks and messages. Double-click to open the session or task.
-- **Keyboard**: arrow keys move between cards, Enter selects, `+` and `-` zoom, `0` fits everything, `L` goes to the latest work and `Esc` closes the details.
 
 ## Handoff history
 
